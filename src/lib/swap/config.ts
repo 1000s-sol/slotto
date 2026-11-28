@@ -78,6 +78,6 @@ export function swapTokenById(id: string): SwapToken | undefined {
 
 /** 3% of EMPIRE (or other project token) amount in base units. */
 export function royaltyBaseUnits(amount: bigint, royaltiesBps: number): bigint {
-  if (amount <= 0n || royaltiesBps <= 0) return 0n;
-  return (amount * BigInt(royaltiesBps)) / 10_000n;
+  if (amount <= BigInt(0) || royaltiesBps <= 0) return BigInt(0);
+  return (amount * BigInt(royaltiesBps)) / BigInt(10_000);
 }

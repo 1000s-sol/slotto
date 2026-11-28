@@ -42,7 +42,7 @@ export async function GET(request: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid amount" }, { status: 400 });
   }
-  if (amount <= 0n) {
+  if (amount <= BigInt(0)) {
     return NextResponse.json({ error: "Amount must be positive" }, { status: 400 });
   }
 

@@ -121,7 +121,7 @@ export async function buildSwapVersionedTransaction(opts: {
 
   if (
     plan.royaltySide &&
-    BigInt(plan.royaltyAmount) > 0n &&
+    BigInt(plan.royaltyAmount) > BigInt(0) &&
     !plan.royaltyWallet
   ) {
     throw new Error("Project royalties wallet is not configured yet");
@@ -152,7 +152,7 @@ export async function buildSwapVersionedTransaction(opts: {
     plan.royaltySide === "input" &&
     plan.royaltyMint &&
     plan.royaltyWallet &&
-    BigInt(plan.royaltyAmount) > 0n
+    BigInt(plan.royaltyAmount) > BigInt(0)
   ) {
     ixs.push(
       ...empireRoyaltyTransferIxs({
@@ -177,7 +177,7 @@ export async function buildSwapVersionedTransaction(opts: {
     plan.royaltySide === "output" &&
     plan.royaltyMint &&
     plan.royaltyWallet &&
-    BigInt(plan.royaltyAmount) > 0n
+    BigInt(plan.royaltyAmount) > BigInt(0)
   ) {
     ixs.push(
       ...empireRoyaltyTransferIxs({

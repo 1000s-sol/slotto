@@ -49,7 +49,7 @@ export async function fetchJupiterQuote(opts: {
   amount: bigint;
   slippageBps?: number;
 }): Promise<JupiterQuoteResponse> {
-  if (opts.amount <= 0n) throw new Error("Amount must be positive");
+  if (opts.amount <= BigInt(0)) throw new Error("Amount must be positive");
   const params = new URLSearchParams({
     inputMint: opts.inputMint,
     outputMint: opts.outputMint,
@@ -93,7 +93,7 @@ export async function planSwapQuote(opts: {
 }): Promise<SwapFeePlan> {
   const leg = projectLeg(opts.input, opts.output);
   let jupiterIn = opts.amount;
-  let royaltyAmount = 0n;
+  let royaltyAmount = BigInt(0);
   let royaltySide: "input" | "output" | null = null;
   let royaltyMint: string | null = null;
   let royaltyWallet: string | null = null;
@@ -102,7 +102,7 @@ export async function planSwapQuote(opts: {
     const bps = leg.token.royaltiesBps ?? 0;
     royaltyAmount = royaltyBaseUnits(opts.amount, bps);
     jupiterIn = opts.amount - royaltyAmount;
-    if (jupiterIn <= 0n) throw new Error("Amount too small after royalties");
+    if (jupiterIn <= BigInt(0)) throw new Error("Amount too small after royalties");
     royaltySide = "input";
     royaltyMint = leg.token.mint;
     royaltyWallet = leg.token.royaltiesWallet?.trim() || null;
@@ -123,7 +123,7 @@ export async function planSwapQuote(opts: {
     royaltySide = "output";
     royaltyMint = leg.token.mint;
     royaltyWallet = leg.token.royaltiesWallet?.trim() || null;
-    if (userOut <= 0n) throw new Error("Quote too small after royalties");
+    if (userOut <= BigInt(0)) throw new Error("Quote too small after royalties");
   }
 
   const routeLabels = [

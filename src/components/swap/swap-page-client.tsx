@@ -35,9 +35,10 @@ type QuoteJson = {
 
 function formatUnits(amount: string | bigint, decimals: number): string {
   const raw = typeof amount === "bigint" ? amount : BigInt(amount || "0");
-  const neg = raw < 0n;
+  const zero = BigInt(0);
+  const neg = raw < zero;
   const v = neg ? -raw : raw;
-  const base = 10n ** BigInt(decimals);
+  const base = BigInt(10) ** BigInt(decimals);
   const whole = v / base;
   const frac = v % base;
   const fracStr = frac.toString().padStart(decimals, "0").replace(/0+$/, "");
@@ -52,7 +53,7 @@ function parseUnits(input: string, decimals: number): bigint | null {
   if (f.length > decimals) return null;
   const frac = f.padEnd(decimals, "0");
   try {
-    return BigInt(w || "0") * 10n ** BigInt(decimals) + BigInt(frac || "0");
+    return BigInt(w || "0") * BigInt(10) ** BigInt(decimals) + BigInt(frac || "0");
   } catch {
     return null;
   }
@@ -98,7 +99,7 @@ export function SwapPageClient() {
   const refreshQuote = useCallback(async () => {
     setQuoteError(null);
     setSignature(null);
-    if (!amountBase || amountBase <= 0n) {
+    if (!amountBase || amountBase <= BigInt(0)) {
       setQuote(null);
       return;
     }
@@ -156,7 +157,7 @@ export function SwapPageClient() {
       setTxError("This wallet cannot sign transactions here.");
       return;
     }
-    if (!amountBase || amountBase <= 0n) {
+    if (!amountBase || amountBase <= BigInt(0)) {
       setTxError("Enter an amount");
       return;
     }
