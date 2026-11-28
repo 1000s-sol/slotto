@@ -9,9 +9,12 @@ import { WalletConnectButton } from "@/components/solana/wallet-connect-button";
 import { solscanTxUrl } from "@/lib/lottery/config";
 import { confirmSignatureViaApi } from "@/lib/lottery/confirm-signature-client";
 import {
+  SWAP_DONATION_DEFAULT_PERCENT,
+  SWAP_DONATION_PERCENTS,
   SWAP_EMPIRE_MINT,
   SWAP_PLATFORM_FEE_LAMPORTS,
   swapListedTokens,
+  type SwapDonationPercent,
   type SwapToken,
 } from "@/lib/swap/config";
 import type { SwapMarketSnapshot } from "@/lib/swap/market";
@@ -28,6 +31,8 @@ type QuoteJson = {
   royaltyMint?: string | null;
   royaltyWallet?: string | null;
   platformFeeLamports?: number;
+  royaltiesBps?: number;
+  donationPercent?: number;
   routeLabels?: string[];
   priceImpactPct?: string;
   inputSymbol?: string;
@@ -113,6 +118,9 @@ export function SwapPageClient() {
     () => focusProject,
   );
   const [amountStr, setAmountStr] = useState("1");
+  const [donationPercent, setDonationPercent] = useState<SwapDonationPercent>(
+    SWAP_DONATION_DEFAULT_PERCENT,
+  );
   const [quote, setQuote] = useState<QuoteJson | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -138,10 +146,10 @@ export function SwapPageClient() {
 
   const activeProject = tokens.find((t) => t.mint === activeProjectMint);
 
+  const projectInTrade = payToken.kind === "project" || receiveToken.kind === "project";
+
   const missingRoyaltyWallet = useMemo(() => {
-    const involved = [payToken, receiveToken].find(
-      (t) => t.kind === "project" && (t.royaltiesBps ?? 0) > 0,
-    );
+    const involved = [payToken, receiveToken].find((t) => t.kind === "project");
     if (!involved) return null;
     if (involved.royaltiesWallet?.trim()) return null;
     return involved.symbol;
@@ -213,6 +221,7 @@ export function SwapPageClient() {
         outputMint: receiveToken.mint,
         amount: amountBase.toString(),
         slippageBps: "100",
+        donationPercent: String(donationPercent),
       });
       const res = await fetch(`/api/swap/quote?${params}`, { cache: "no-store" });
       const json = (await res.json()) as QuoteJson;
@@ -228,7 +237,7 @@ export function SwapPageClient() {
     } finally {
       setQuoting(false);
     }
-  }, [amountBase, payToken.mint, receiveToken.mint]);
+  }, [amountBase, payToken.mint, receiveToken.mint, donationPercent]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -261,7 +270,7 @@ export function SwapPageClient() {
     }
     if (missingRoyaltyWallet) {
       setTxError(
-        `${missingRoyaltyWallet} royalties wallet is not configured yet`,
+        `${missingRoyaltyWallet} project wallet is not configured yet`,
       );
       return;
     }
@@ -276,6 +285,7 @@ export function SwapPageClient() {
           inputMint: payToken.mint,
           outputMint: receiveToken.mint,
           amount: amountBase.toString(),
+          donationPercent,
           slippageBps: 100,
         }),
       });
@@ -367,14 +377,14 @@ export function SwapPageClient() {
             Slotto Swap
           </p>
           <h1 className="mt-2 text-3xl text-foreground sm:text-4xl">
-            Swap with royalties
+            Swap &amp; support projects
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-            NFT sales pay creator royalties. Project tokens usually do not.
-            Slotto Swap takes the same platform fee as ticket sales and routes
-            best DEX liquidity — with a {((activeProject?.royaltiesBps ?? 300) / 100).toFixed(0)}%{" "}
-            {activeProject?.symbol ?? "project"} royalty when that token is in
-            the trade.
+            When you buy an NFT, marketplaces send a royalty cut to the project.
+            Token swaps usually skip that. Slotto Swap fixes it: you trade
+            through the best DEX route, Slotto takes the same small platform fee
+            as ticket sales, and you choose a percent of the project-token side
+            to donate to the founder&apos;s designated wallet.
           </p>
         </div>
         <div className="shrink-0">
@@ -398,12 +408,12 @@ export function SwapPageClient() {
           }
         />
         <StatCard
-          label={`${activeProject?.symbol ?? "Project"} royalties earned`}
+          label={`${activeProject?.symbol ?? "Project"} donations earned`}
           value={`${formatUnits(totalRoyaltyAmount, royaltyDecimals)} ${activeProject?.symbol ?? ""}`}
           hint={
             royaltyUsd != null
-              ? `≈ ${formatUsd(royaltyUsd, 2)} · ${royaltyTradeCount} royalty trades`
-              : `${royaltyTradeCount} royalty trades`
+              ? `≈ ${formatUsd(royaltyUsd, 2)} · ${royaltyTradeCount} supported swaps`
+              : `${royaltyTradeCount} supported swaps`
           }
         />
         <StatCard
@@ -461,8 +471,8 @@ export function SwapPageClient() {
                 Swap tape
               </h2>
               <p className="text-xs text-muted">
-                Recent Slotto Swap fills involving {activeProject?.symbol}. Not a
-                DEX order book — on-platform royalty trades only.
+                Recent Slotto Swap fills involving {activeProject?.symbol},
+                including how much users donated to the project wallet.
               </p>
             </div>
             <div className="max-h-[28rem] overflow-auto">
@@ -471,7 +481,7 @@ export function SwapPageClient() {
                   <tr className="border-b border-border">
                     <th className="px-4 py-2.5 font-medium">Time</th>
                     <th className="px-4 py-2.5 font-medium">Trade</th>
-                    <th className="px-4 py-2.5 font-medium">Royalty</th>
+                    <th className="px-4 py-2.5 font-medium">Donated</th>
                     <th className="px-4 py-2.5 font-medium">Wallet</th>
                     <th className="px-4 py-2.5 font-medium">Tx</th>
                   </tr>
@@ -593,6 +603,44 @@ export function SwapPageClient() {
               readOnlyAmount
             />
 
+            {projectInTrade ? (
+              <div className="mt-4 rounded-xl border border-accent-gold/30 bg-accent-gold/5 px-3 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-gold">
+                  Project donation
+                </p>
+                <p className="mt-1 text-xs leading-snug text-muted">
+                  Donate a percent of the{" "}
+                  {activeProject?.symbol ?? "project token"} side to the wallet
+                  set by the project founder — like NFT royalties, but for
+                  token swaps.
+                </p>
+                <div className="mt-3 grid grid-cols-4 gap-1.5">
+                  {SWAP_DONATION_PERCENTS.map((pct) => {
+                    const active = donationPercent === pct;
+                    return (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setDonationPercent(pct)}
+                        className={
+                          active
+                            ? "rounded-lg bg-accent-gold px-2 py-2 text-sm font-semibold text-bg-deep"
+                            : "rounded-lg border border-border bg-surface/60 px-2 py-2 text-sm font-semibold text-muted hover:text-foreground"
+                        }
+                      >
+                        {pct}%
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-4 rounded-xl border border-border/70 bg-surface/40 px-3 py-2 text-xs text-muted">
+                Include {activeProject?.symbol ?? "a project token"} in the swap
+                to donate to that project.
+              </p>
+            )}
+
             <div className="mt-4 space-y-1.5 rounded-xl border border-border/70 bg-surface/40 px-3 py-3 text-xs text-muted">
               <Row
                 label="Platform fee"
@@ -602,11 +650,7 @@ export function SwapPageClient() {
               quote.royaltyAmount !== "0" &&
               quote.royaltySide ? (
                 <Row
-                  label={`${
-                    quote.royaltySide === "input"
-                      ? payToken.symbol
-                      : receiveToken.symbol
-                  } royalty (3%)`}
+                  label={`You donate (${donationPercent}%)`}
                   value={`${formatUnits(
                     quote.royaltyAmount,
                     quote.royaltySide === "input"
@@ -619,7 +663,7 @@ export function SwapPageClient() {
                   }`}
                 />
               ) : (
-                <Row label="Project royalty" value="None on this pair" />
+                <Row label="Project donation" value="None on this pair" />
               )}
               <Row
                 label="Route"
@@ -643,11 +687,11 @@ export function SwapPageClient() {
 
             {missingRoyaltyWallet ? (
               <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
-                {missingRoyaltyWallet} royalties wallet is not set yet. Add{" "}
+                {missingRoyaltyWallet} project wallet is not set yet. Add{" "}
                 <code className="text-[11px]">
                   NEXT_PUBLIC_SWAP_EMPIRE_ROYALTIES_WALLET
                 </code>{" "}
-                to enable EMPIRE swaps.
+                to enable EMPIRE donations.
               </p>
             ) : null}
             {quoteError ? (

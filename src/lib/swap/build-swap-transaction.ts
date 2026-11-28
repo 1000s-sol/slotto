@@ -108,6 +108,7 @@ export async function buildSwapVersionedTransaction(opts: {
   input: SwapToken;
   output: SwapToken;
   amount: bigint;
+  royaltiesBps: number;
   slippageBps?: number;
 }): Promise<BuiltSwapTx> {
   const user = new PublicKey(opts.userPublicKey);
@@ -116,6 +117,7 @@ export async function buildSwapVersionedTransaction(opts: {
     output: opts.output,
     amount: opts.amount,
     platformFeeLamports: SWAP_PLATFORM_FEE_LAMPORTS,
+    royaltiesBps: opts.royaltiesBps,
     slippageBps: opts.slippageBps,
   });
 
@@ -124,7 +126,7 @@ export async function buildSwapVersionedTransaction(opts: {
     BigInt(plan.royaltyAmount) > BigInt(0) &&
     !plan.royaltyWallet
   ) {
-    throw new Error("Project royalties wallet is not configured yet");
+    throw new Error("Project donation wallet is not configured yet");
   }
 
   // Re-bind quote amount to the post-royalty Jupiter input.

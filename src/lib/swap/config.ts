@@ -9,6 +9,30 @@ export const SWAP_PLATFORM_FEE_WALLET = LOTTERY_SETUP_VAULT;
 export const SWAP_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const SWAP_EMPIRE_MINT = "EmpirdtfUMfBQXEjnNmTngeimjfizfuSBD3TN9zqzydj";
 
+/** User-chosen project donation rates (percent of the project-token leg). */
+export const SWAP_DONATION_PERCENTS = [2, 5, 7, 10] as const;
+export type SwapDonationPercent = (typeof SWAP_DONATION_PERCENTS)[number];
+export const SWAP_DONATION_DEFAULT_PERCENT: SwapDonationPercent = 5;
+
+export function donationPercentToBps(percent: number): number {
+  return Math.round(percent * 100);
+}
+
+export function parseDonationPercent(raw: unknown): SwapDonationPercent {
+  const n =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string"
+        ? Number(raw)
+        : NaN;
+  if (
+    (SWAP_DONATION_PERCENTS as readonly number[]).includes(n)
+  ) {
+    return n as SwapDonationPercent;
+  }
+  return SWAP_DONATION_DEFAULT_PERCENT;
+}
+
 export type SwapTokenKind = "base" | "project";
 
 export type SwapToken = {
@@ -18,9 +42,7 @@ export type SwapToken = {
   mint: string;
   decimals: number;
   kind: SwapTokenKind;
-  /** Project-token creator royalties in bps (300 = 3%). */
-  royaltiesBps?: number;
-  /** Receives royalties when this project token is in the swap. */
+  /** Receives user donation when this project token is in the swap. */
   royaltiesWallet?: string;
 };
 
@@ -59,7 +81,6 @@ export const SWAP_PROJECT_TOKENS: SwapToken[] = [
     mint: SWAP_EMPIRE_MINT,
     decimals: 5,
     kind: "project",
-    royaltiesBps: 300,
     royaltiesWallet: empireRoyaltiesWallet,
   },
 ];
@@ -76,7 +97,7 @@ export function swapTokenById(id: string): SwapToken | undefined {
   return swapListedTokens().find((t) => t.id === id);
 }
 
-/** 3% of EMPIRE (or other project token) amount in base units. */
+/** Donation share of the project-token leg in base units. */
 export function royaltyBaseUnits(amount: bigint, royaltiesBps: number): bigint {
   if (amount <= BigInt(0) || royaltiesBps <= 0) return BigInt(0);
   return (amount * BigInt(royaltiesBps)) / BigInt(10_000);

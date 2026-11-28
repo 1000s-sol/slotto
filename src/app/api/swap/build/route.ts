@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { withLotteryServerRpc } from "@/lib/lottery/server-rpc";
-import { swapTokenByMint } from "@/lib/swap/config";
+import {
+  donationPercentToBps,
+  parseDonationPercent,
+  swapTokenByMint,
+} from "@/lib/swap/config";
 import { buildSwapVersionedTransaction } from "@/lib/swap/build-swap-transaction";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -13,6 +17,7 @@ type Body = {
   inputMint?: string;
   outputMint?: string;
   amount?: string;
+  donationPercent?: number | string;
   slippageBps?: number;
 };
 
@@ -40,6 +45,8 @@ export async function POST(request: Request) {
     typeof body.slippageBps === "number" && Number.isFinite(body.slippageBps)
       ? body.slippageBps
       : 100;
+  const donationPercent = parseDonationPercent(body.donationPercent);
+  const royaltiesBps = donationPercentToBps(donationPercent);
 
   const input = swapTokenByMint(inputMint);
   const output = swapTokenByMint(outputMint);
@@ -74,6 +81,7 @@ export async function POST(request: Request) {
         input,
         output,
         amount,
+        royaltiesBps,
         slippageBps,
       }),
     );
@@ -81,6 +89,7 @@ export async function POST(request: Request) {
       ok: true,
       transaction: built.transactionBase64,
       plan: built.plan,
+      donationPercent,
       inputSymbol: input.symbol,
       outputSymbol: output.symbol,
       inputDecimals: input.decimals,

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import {
+  donationPercentToBps,
+  parseDonationPercent,
   SWAP_PLATFORM_FEE_LAMPORTS,
   swapTokenByMint,
 } from "@/lib/swap/config";
@@ -23,6 +25,10 @@ export async function GET(request: Request) {
   const outputMint = (url.searchParams.get("outputMint") ?? "").trim();
   const amountRaw = (url.searchParams.get("amount") ?? "").trim();
   const slippageBps = parseInt(url.searchParams.get("slippageBps") ?? "100", 10);
+  const donationPercent = parseDonationPercent(
+    url.searchParams.get("donationPercent"),
+  );
+  const royaltiesBps = donationPercentToBps(donationPercent);
 
   const input = swapTokenByMint(inputMint);
   const output = swapTokenByMint(outputMint);
@@ -52,6 +58,7 @@ export async function GET(request: Request) {
       output,
       amount,
       platformFeeLamports: SWAP_PLATFORM_FEE_LAMPORTS,
+      royaltiesBps,
       slippageBps: Number.isFinite(slippageBps) ? slippageBps : 100,
     });
     return NextResponse.json({
@@ -60,6 +67,7 @@ export async function GET(request: Request) {
       outputSymbol: output.symbol,
       inputDecimals: input.decimals,
       outputDecimals: output.decimals,
+      donationPercent,
       ...plan,
       // Keep quote payload for the build step (client echoes it back).
       quote: plan.quote,

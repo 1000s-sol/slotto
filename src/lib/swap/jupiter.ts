@@ -38,6 +38,7 @@ export type SwapFeePlan = {
   /** What the user keeps of the output after royalties. */
   userOutAmount: string;
   platformFeeLamports: number;
+  royaltiesBps: number;
   routeLabels: string[];
   priceImpactPct: string;
   quote: JupiterQuoteResponse;
@@ -70,28 +71,27 @@ function projectLeg(
   input: SwapToken,
   output: SwapToken,
 ): { token: SwapToken; side: "input" | "output" } | null {
-  if (input.kind === "project" && (input.royaltiesBps ?? 0) > 0) {
-    return { token: input, side: "input" };
-  }
-  if (output.kind === "project" && (output.royaltiesBps ?? 0) > 0) {
-    return { token: output, side: "output" };
-  }
+  if (input.kind === "project") return { token: input, side: "input" };
+  if (output.kind === "project") return { token: output, side: "output" };
   return null;
 }
 
 /**
- * Best Jupiter route, with project-token royalties applied to the EMPIRE leg:
- * - Selling project token: 3% to royalties wallet first, swap the rest
- * - Buying project token: swap full input, then 3% of received token to royalties
+ * Best Jupiter route, with a user-chosen donation on the project-token leg:
+ * - Selling project token: donate % to founder wallet first, swap the rest
+ * - Buying project token: swap full input, then donate % of received token
  */
 export async function planSwapQuote(opts: {
   input: SwapToken;
   output: SwapToken;
   amount: bigint;
   platformFeeLamports: number;
+  /** Donation on the project-token leg in bps (200/500/700/1000). */
+  royaltiesBps: number;
   slippageBps?: number;
 }): Promise<SwapFeePlan> {
-  const leg = projectLeg(opts.input, opts.output);
+  const leg =
+    opts.royaltiesBps > 0 ? projectLeg(opts.input, opts.output) : null;
   let jupiterIn = opts.amount;
   let royaltyAmount = BigInt(0);
   let royaltySide: "input" | "output" | null = null;
@@ -99,10 +99,11 @@ export async function planSwapQuote(opts: {
   let royaltyWallet: string | null = null;
 
   if (leg?.side === "input") {
-    const bps = leg.token.royaltiesBps ?? 0;
-    royaltyAmount = royaltyBaseUnits(opts.amount, bps);
+    royaltyAmount = royaltyBaseUnits(opts.amount, opts.royaltiesBps);
     jupiterIn = opts.amount - royaltyAmount;
-    if (jupiterIn <= BigInt(0)) throw new Error("Amount too small after royalties");
+    if (jupiterIn <= BigInt(0)) {
+      throw new Error("Amount too small after project donation");
+    }
     royaltySide = "input";
     royaltyMint = leg.token.mint;
     royaltyWallet = leg.token.royaltiesWallet?.trim() || null;
@@ -117,13 +118,14 @@ export async function planSwapQuote(opts: {
 
   let userOut = BigInt(quote.outAmount);
   if (leg?.side === "output") {
-    const bps = leg.token.royaltiesBps ?? 0;
-    royaltyAmount = royaltyBaseUnits(userOut, bps);
+    royaltyAmount = royaltyBaseUnits(userOut, opts.royaltiesBps);
     userOut = userOut - royaltyAmount;
     royaltySide = "output";
     royaltyMint = leg.token.mint;
     royaltyWallet = leg.token.royaltiesWallet?.trim() || null;
-    if (userOut <= BigInt(0)) throw new Error("Quote too small after royalties");
+    if (userOut <= BigInt(0)) {
+      throw new Error("Quote too small after project donation");
+    }
   }
 
   const routeLabels = [
@@ -143,6 +145,7 @@ export async function planSwapQuote(opts: {
     royaltySide,
     userOutAmount: userOut.toString(),
     platformFeeLamports: opts.platformFeeLamports,
+    royaltiesBps: opts.royaltiesBps,
     routeLabels,
     priceImpactPct: quote.priceImpactPct,
     quote,
