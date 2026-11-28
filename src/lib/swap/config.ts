@@ -93,6 +93,15 @@ export const SWAP_PROJECT_TOKENS: SwapToken[] = [
     royaltiesWallet: royaltiesWalletEnv("BLUNANA"),
   },
   {
+    id: "deads",
+    symbol: "DEADS",
+    name: "Solana Deads",
+    mint: "DEADsWJZaonaiZPFkrqEEBGf43mzA5uHeHpwgy9dW666",
+    decimals: 9,
+    kind: "project",
+    royaltiesWallet: royaltiesWalletEnv("DEADS"),
+  },
+  {
     id: "ldz",
     symbol: "LDZ",
     name: "Voodoo",
