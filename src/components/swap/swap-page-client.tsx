@@ -9,10 +9,13 @@ import { WalletConnectButton } from "@/components/solana/wallet-connect-button";
 import { solscanTxUrl } from "@/lib/lottery/config";
 import { confirmSignatureViaApi } from "@/lib/lottery/confirm-signature-client";
 import {
+  SWAP_EMPIRE_MINT,
   SWAP_PLATFORM_FEE_LAMPORTS,
   swapListedTokens,
   type SwapToken,
 } from "@/lib/swap/config";
+import type { SwapMarketSnapshot } from "@/lib/swap/market";
+import type { SwapTradePublic } from "@/lib/swap/trades-db";
 
 type QuoteJson = {
   ok?: boolean;
@@ -59,12 +62,47 @@ function parseUnits(input: string, decimals: number): bigint | null {
   }
 }
 
+function shorten(addr: string) {
+  if (addr.length <= 12) return addr;
+  return `${addr.slice(0, 4)}…${addr.slice(-4)}`;
+}
+
+function formatUsd(n: number | null | undefined, digits = 4): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  if (n >= 1000) {
+    return `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  }
+  return `$${n.toLocaleString(undefined, {
+    minimumFractionDigits: Math.min(2, digits),
+    maximumFractionDigits: digits,
+  })}`;
+}
+
+function formatPct(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const sign = n > 0 ? "+" : "";
+  return `${sign}${n.toFixed(2)}%`;
+}
+
+function relativeTime(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "just now";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
 export function SwapPageClient() {
   const tokens = useMemo(() => swapListedTokens(), []);
   const projectTokens = useMemo(
     () => tokens.filter((t) => t.kind === "project"),
     [tokens],
   );
+  const focusProject = projectTokens[0]!;
   const { publicKey, connected, signTransaction } = useWallet();
   const { setVisible } = useWalletModal();
 
@@ -72,7 +110,7 @@ export function SwapPageClient() {
     () => tokens.find((t) => t.symbol === "SOL") ?? tokens[0]!,
   );
   const [receiveToken, setReceiveToken] = useState<SwapToken>(
-    () => projectTokens[0] ?? tokens[1]!,
+    () => focusProject,
   );
   const [amountStr, setAmountStr] = useState("1");
   const [quote, setQuote] = useState<QuoteJson | null>(null);
@@ -82,10 +120,23 @@ export function SwapPageClient() {
   const [txError, setTxError] = useState<string | null>(null);
   const [signature, setSignature] = useState<string | null>(null);
 
+  const [market, setMarket] = useState<SwapMarketSnapshot | null>(null);
+  const [trades, setTrades] = useState<SwapTradePublic[]>([]);
+  const [totalRoyaltyAmount, setTotalRoyaltyAmount] = useState("0");
+  const [royaltyTradeCount, setRoyaltyTradeCount] = useState(0);
+
   const amountBase = useMemo(
     () => parseUnits(amountStr, payToken.decimals),
     [amountStr, payToken.decimals],
   );
+
+  const activeProjectMint = useMemo(() => {
+    if (payToken.kind === "project") return payToken.mint;
+    if (receiveToken.kind === "project") return receiveToken.mint;
+    return focusProject?.mint ?? SWAP_EMPIRE_MINT;
+  }, [payToken, receiveToken, focusProject]);
+
+  const activeProject = tokens.find((t) => t.mint === activeProjectMint);
 
   const missingRoyaltyWallet = useMemo(() => {
     const involved = [payToken, receiveToken].find(
@@ -95,6 +146,53 @@ export function SwapPageClient() {
     if (involved.royaltiesWallet?.trim()) return null;
     return involved.symbol;
   }, [payToken, receiveToken]);
+
+  const refreshMarket = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/swap/market?mint=${encodeURIComponent(activeProjectMint)}`,
+        { cache: "no-store" },
+      );
+      const json = (await res.json()) as {
+        ok?: boolean;
+        market?: SwapMarketSnapshot;
+      };
+      if (res.ok && json.market) setMarket(json.market);
+    } catch {
+      /* keep prior */
+    }
+  }, [activeProjectMint]);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/swap/history?mint=${encodeURIComponent(activeProjectMint)}&take=50`,
+        { cache: "no-store" },
+      );
+      const json = (await res.json()) as {
+        ok?: boolean;
+        trades?: SwapTradePublic[];
+        totalRoyaltyAmount?: string;
+        royaltyTradeCount?: number;
+      };
+      if (!res.ok || !json.ok) return;
+      setTrades(json.trades ?? []);
+      setTotalRoyaltyAmount(json.totalRoyaltyAmount ?? "0");
+      setRoyaltyTradeCount(json.royaltyTradeCount ?? 0);
+    } catch {
+      /* keep prior */
+    }
+  }, [activeProjectMint]);
+
+  useEffect(() => {
+    void refreshMarket();
+    void refreshHistory();
+    const id = window.setInterval(() => {
+      void refreshMarket();
+      void refreshHistory();
+    }, 45_000);
+    return () => window.clearInterval(id);
+  }, [refreshMarket, refreshHistory]);
 
   const refreshQuote = useCallback(async () => {
     setQuoteError(null);
@@ -185,6 +283,7 @@ export function SwapPageClient() {
         ok?: boolean;
         error?: string;
         transaction?: string;
+        plan?: QuoteJson;
       };
       if (!buildRes.ok || !built.transaction) {
         throw new Error(built.error ?? "Could not build swap");
@@ -214,7 +313,29 @@ export function SwapPageClient() {
       if (!conf.confirmed) {
         throw new Error(conf.error ?? "Confirmation timed out — check Solscan");
       }
+
+      const plan = built.plan ?? quote;
+      void fetch("/api/swap/record", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          signature: sent.signature,
+          wallet: publicKey.toBase58(),
+          inputMint: payToken.mint,
+          outputMint: receiveToken.mint,
+          inputAmount: amountBase.toString(),
+          outputAmount: plan?.userOutAmount ?? "0",
+          royaltyMint: plan?.royaltyMint ?? null,
+          royaltyAmount: plan?.royaltyAmount ?? null,
+          royaltyWallet: plan?.royaltyWallet ?? null,
+          platformFeeLamports:
+            plan?.platformFeeLamports ?? SWAP_PLATFORM_FEE_LAMPORTS,
+          routeLabels: plan?.routeLabels ?? [],
+        }),
+      }).then(() => refreshHistory());
+
       void refreshQuote();
+      void refreshHistory();
     } catch (e) {
       setTxError(e instanceof Error ? e.message : "Swap failed");
     } finally {
@@ -223,154 +344,382 @@ export function SwapPageClient() {
   };
 
   const platformFeeSol = SWAP_PLATFORM_FEE_LAMPORTS / 1e9;
+  const royaltyDecimals = activeProject?.decimals ?? 5;
+  const royaltyUsd = useMemo(() => {
+    if (market?.priceUsd == null || totalRoyaltyAmount === "0") return null;
+    try {
+      const raw = BigInt(totalRoyaltyAmount);
+      const base = BigInt(10) ** BigInt(royaltyDecimals);
+      const human = Number(raw) / Number(base);
+      if (!Number.isFinite(human)) return null;
+      return market.priceUsd * human;
+    } catch {
+      return null;
+    }
+  }, [market?.priceUsd, totalRoyaltyAmount, royaltyDecimals]);
+  const changePositive = (market?.priceChange24hPct ?? 0) >= 0;
 
   return (
-    <div className="page-enter mx-auto w-full max-w-lg">
-      <header className="mb-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent-gold">
-          Slotto Swap
-        </p>
-        <h1 className="mt-2 text-3xl text-foreground">Swap with royalties</h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted">
-          NFT trades pay project royalties. Project tokens usually do not. Slotto
-          Swap routes the best DEX quote and sends creator royalties when a listed
-          project token is involved — starting with EMPIRE at 3%.
-        </p>
-      </header>
-
-      <div className="rounded-2xl border border-border bg-bg-elevated/80 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.35)] sm:p-5">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-            Active tokens
+    <div className="page-enter w-full min-w-0">
+      <header className="mb-6 flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent-gold">
+            Slotto Swap
           </p>
+          <h1 className="mt-2 text-3xl text-foreground sm:text-4xl">
+            Swap with royalties
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+            NFT sales pay creator royalties. Project tokens usually do not.
+            Slotto Swap takes the same platform fee as ticket sales and routes
+            best DEX liquidity — with a {((activeProject?.royaltiesBps ?? 300) / 100).toFixed(0)}%{" "}
+            {activeProject?.symbol ?? "project"} royalty when that token is in
+            the trade.
+          </p>
+        </div>
+        <div className="shrink-0">
           <WalletConnectButton />
         </div>
-        <p className="mb-4 text-xs text-muted">
-          {tokens.map((t) => t.symbol).join(" · ")}
-        </p>
+      </header>
 
-        <SwapLeg
-          label="You pay"
-          token={payToken}
-          tokens={tokens.filter((t) => t.mint !== receiveToken.mint)}
-          amount={amountStr}
-          onToken={setPayToken}
-          onAmount={setAmountStr}
+      {/* Price / royalties strip */}
+      <section className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label={`${market?.symbol ?? activeProject?.symbol ?? "Token"} price`}
+          value={formatUsd(market?.priceUsd, 6)}
+          hint={market?.dexId ? `via ${market.dexId}` : "DexScreener"}
         />
+        <StatCard
+          label="24h change"
+          value={formatPct(market?.priceChange24hPct)}
+          hint={formatUsd(market?.volume24hUsd, 0) + " vol"}
+          valueClass={
+            changePositive ? "text-accent-green" : "text-red-300"
+          }
+        />
+        <StatCard
+          label={`${activeProject?.symbol ?? "Project"} royalties earned`}
+          value={`${formatUnits(totalRoyaltyAmount, royaltyDecimals)} ${activeProject?.symbol ?? ""}`}
+          hint={
+            royaltyUsd != null
+              ? `≈ ${formatUsd(royaltyUsd, 2)} · ${royaltyTradeCount} royalty trades`
+              : `${royaltyTradeCount} royalty trades`
+          }
+        />
+        <StatCard
+          label="Liquidity"
+          value={formatUsd(market?.liquidityUsd, 0)}
+          hint="Top DEX pool"
+        />
+      </section>
 
-        <div className="my-3 flex justify-center">
-          <button
-            type="button"
-            onClick={flip}
-            className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground"
-            aria-label="Switch tokens"
-          >
-            ↕ Switch
-          </button>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+        {/* Chart + tape */}
+        <div className="min-w-0 space-y-6">
+          <section className="overflow-hidden rounded-2xl border border-border bg-bg-elevated/70">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {market?.symbol ?? activeProject?.symbol} chart
+                </h2>
+                <p className="text-xs text-muted">
+                  Live DexScreener preview · best available pool
+                </p>
+              </div>
+              {market?.dexUrl ? (
+                <a
+                  href={market.dexUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-accent-cyan hover:underline"
+                >
+                  Open DexScreener
+                </a>
+              ) : null}
+            </div>
+            <div className="relative aspect-[16/9] min-h-[280px] w-full bg-bg-deep sm:min-h-[360px]">
+              {market?.chartEmbedUrl ? (
+                <iframe
+                  title={`${market.symbol} chart`}
+                  src={market.chartEmbedUrl}
+                  className="absolute inset-0 h-full w-full border-0"
+                  allow="clipboard-write"
+                  loading="lazy"
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted">
+                  Chart loads once DexScreener pair data is available for{" "}
+                  {activeProject?.symbol ?? "this token"}.
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-border bg-bg-elevated/70">
+            <div className="border-b border-border px-4 py-3">
+              <h2 className="text-sm font-semibold text-foreground">
+                Swap tape
+              </h2>
+              <p className="text-xs text-muted">
+                Recent Slotto Swap fills involving {activeProject?.symbol}. Not a
+                DEX order book — on-platform royalty trades only.
+              </p>
+            </div>
+            <div className="max-h-[28rem] overflow-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="sticky top-0 bg-bg-elevated text-[11px] uppercase tracking-wider text-muted">
+                  <tr className="border-b border-border">
+                    <th className="px-4 py-2.5 font-medium">Time</th>
+                    <th className="px-4 py-2.5 font-medium">Trade</th>
+                    <th className="px-4 py-2.5 font-medium">Royalty</th>
+                    <th className="px-4 py-2.5 font-medium">Wallet</th>
+                    <th className="px-4 py-2.5 font-medium">Tx</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trades.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-4 py-10 text-center text-sm text-muted"
+                      >
+                        No Slotto Swap trades recorded yet for{" "}
+                        {activeProject?.symbol}.
+                      </td>
+                    </tr>
+                  ) : (
+                    trades.map((t) => {
+                      const inTok = tokens.find((x) => x.mint === t.inputMint);
+                      const outTok = tokens.find((x) => x.mint === t.outputMint);
+                      const royTok = t.royaltyMint
+                        ? tokens.find((x) => x.mint === t.royaltyMint)
+                        : null;
+                      return (
+                        <tr
+                          key={t.signature}
+                          className="border-b border-border/60 hover:bg-surface/40"
+                        >
+                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-muted">
+                            {relativeTime(t.createdAt)}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-foreground">
+                            {formatUnits(
+                              t.inputAmount,
+                              inTok?.decimals ?? 9,
+                            )}{" "}
+                            {t.inputSymbol}
+                            <span className="text-muted"> → </span>
+                            {formatUnits(
+                              t.outputAmount,
+                              outTok?.decimals ?? 9,
+                            )}{" "}
+                            {t.outputSymbol}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-accent-gold">
+                            {t.royaltyAmount && t.royaltyAmount !== "0"
+                              ? `${formatUnits(
+                                  t.royaltyAmount,
+                                  royTok?.decimals ?? royaltyDecimals,
+                                )} ${royTok?.symbol ?? ""}`
+                              : "—"}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-muted">
+                            {shorten(t.wallet)}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs">
+                            <a
+                              href={solscanTxUrl(t.signature)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-accent-cyan hover:underline"
+                            >
+                              {shorten(t.signature)}
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
 
-        <SwapLeg
-          label="You receive"
-          token={receiveToken}
-          tokens={tokens.filter((t) => t.mint !== payToken.mint)}
-          amount={
-            quote?.userOutAmount != null && quote.outputDecimals != null
-              ? formatUnits(quote.userOutAmount, quote.outputDecimals)
-              : quoting
-                ? "…"
-                : ""
-          }
-          onToken={setReceiveToken}
-          readOnlyAmount
-        />
+        {/* Swap panel */}
+        <aside className="min-w-0 xl:sticky xl:top-24 xl:self-start">
+          <div className="rounded-2xl border border-border bg-bg-elevated/90 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.35)] sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                Swap
+              </p>
+              <p className="text-[11px] text-muted">
+                {tokens.map((t) => t.symbol).join(" · ")}
+              </p>
+            </div>
 
-        <div className="mt-4 space-y-1.5 rounded-xl border border-border/70 bg-surface/40 px-3 py-3 text-xs text-muted">
-          <Row
-            label="Platform fee"
-            value={`${platformFeeSol.toFixed(4)} SOL (same as ticket sales)`}
-          />
-          {quote?.royaltyAmount &&
-          quote.royaltyAmount !== "0" &&
-          quote.royaltySide ? (
-            <Row
-              label={`${receiveToken.kind === "project" || payToken.kind === "project" ? (payToken.kind === "project" ? payToken.symbol : receiveToken.symbol) : "Project"} royalty (3%)`}
-              value={`${formatUnits(
-                quote.royaltyAmount,
-                (quote.royaltySide === "input"
-                  ? payToken.decimals
-                  : receiveToken.decimals) ?? 0,
-              )} ${quote.royaltySide === "input" ? payToken.symbol : receiveToken.symbol}`}
+            <SwapLeg
+              label="You pay"
+              token={payToken}
+              tokens={tokens.filter((t) => t.mint !== receiveToken.mint)}
+              amount={amountStr}
+              onToken={setPayToken}
+              onAmount={setAmountStr}
             />
-          ) : (
-            <Row label="Project royalty" value="None on this pair" />
-          )}
-          <Row
-            label="Route"
-            value={
-              quoting
-                ? "Finding best DEX…"
-                : quote?.routeLabels?.length
-                  ? quote.routeLabels.join(" → ")
-                  : "—"
-            }
-          />
-          <Row
-            label="Price impact"
-            value={
-              quote?.priceImpactPct != null
-                ? `${Number(quote.priceImpactPct).toFixed(3)}%`
-                : "—"
-            }
-          />
-        </div>
 
-        {missingRoyaltyWallet ? (
-          <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
-            {missingRoyaltyWallet} royalties wallet is not set yet. Add{" "}
-            <code className="text-[11px]">NEXT_PUBLIC_SWAP_EMPIRE_ROYALTIES_WALLET</code>{" "}
-            to enable EMPIRE swaps.
-          </p>
-        ) : null}
-        {quoteError ? (
-          <p className="mt-3 text-xs text-red-300">{quoteError}</p>
-        ) : null}
-        {txError ? <p className="mt-3 text-xs text-red-300">{txError}</p> : null}
-        {signature ? (
-          <p className="mt-3 text-xs text-accent-cyan">
-            Swapped.{" "}
-            <a
-              href={solscanTxUrl(signature)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
+            <div className="my-3 flex justify-center">
+              <button
+                type="button"
+                onClick={flip}
+                className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground"
+                aria-label="Switch tokens"
+              >
+                ↕ Switch
+              </button>
+            </div>
+
+            <SwapLeg
+              label="You receive"
+              token={receiveToken}
+              tokens={tokens.filter((t) => t.mint !== payToken.mint)}
+              amount={
+                quote?.userOutAmount != null && quote.outputDecimals != null
+                  ? formatUnits(quote.userOutAmount, quote.outputDecimals)
+                  : quoting
+                    ? "…"
+                    : ""
+              }
+              onToken={setReceiveToken}
+              readOnlyAmount
+            />
+
+            <div className="mt-4 space-y-1.5 rounded-xl border border-border/70 bg-surface/40 px-3 py-3 text-xs text-muted">
+              <Row
+                label="Platform fee"
+                value={`${platformFeeSol.toFixed(4)} SOL`}
+              />
+              {quote?.royaltyAmount &&
+              quote.royaltyAmount !== "0" &&
+              quote.royaltySide ? (
+                <Row
+                  label={`${
+                    quote.royaltySide === "input"
+                      ? payToken.symbol
+                      : receiveToken.symbol
+                  } royalty (3%)`}
+                  value={`${formatUnits(
+                    quote.royaltyAmount,
+                    quote.royaltySide === "input"
+                      ? payToken.decimals
+                      : receiveToken.decimals,
+                  )} ${
+                    quote.royaltySide === "input"
+                      ? payToken.symbol
+                      : receiveToken.symbol
+                  }`}
+                />
+              ) : (
+                <Row label="Project royalty" value="None on this pair" />
+              )}
+              <Row
+                label="Route"
+                value={
+                  quoting
+                    ? "Finding best DEX…"
+                    : quote?.routeLabels?.length
+                      ? quote.routeLabels.join(" → ")
+                      : "—"
+                }
+              />
+              <Row
+                label="Price impact"
+                value={
+                  quote?.priceImpactPct != null
+                    ? `${Number(quote.priceImpactPct).toFixed(3)}%`
+                    : "—"
+                }
+              />
+            </div>
+
+            {missingRoyaltyWallet ? (
+              <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
+                {missingRoyaltyWallet} royalties wallet is not set yet. Add{" "}
+                <code className="text-[11px]">
+                  NEXT_PUBLIC_SWAP_EMPIRE_ROYALTIES_WALLET
+                </code>{" "}
+                to enable EMPIRE swaps.
+              </p>
+            ) : null}
+            {quoteError ? (
+              <p className="mt-3 text-xs text-red-300">{quoteError}</p>
+            ) : null}
+            {txError ? (
+              <p className="mt-3 text-xs text-red-300">{txError}</p>
+            ) : null}
+            {signature ? (
+              <p className="mt-3 text-xs text-accent-cyan">
+                Swapped.{" "}
+                <a
+                  href={solscanTxUrl(signature)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  View on Solscan
+                </a>
+              </p>
+            ) : null}
+
+            <button
+              type="button"
+              disabled={
+                busy ||
+                quoting ||
+                !amountBase ||
+                !!quoteError ||
+                !!missingRoyaltyWallet ||
+                payToken.mint === receiveToken.mint
+              }
+              onClick={() => void onSwap()}
+              className="mt-4 w-full rounded-xl bg-gradient-to-r from-accent-gold to-[#e8a317] px-4 py-3.5 text-sm font-semibold text-bg-deep disabled:cursor-not-allowed disabled:opacity-50"
             >
-              View on Solscan
-            </a>
-          </p>
-        ) : null}
-
-        <button
-          type="button"
-          disabled={
-            busy ||
-            quoting ||
-            !amountBase ||
-            !!quoteError ||
-            !!missingRoyaltyWallet ||
-            payToken.mint === receiveToken.mint
-          }
-          onClick={() => void onSwap()}
-          className="mt-4 w-full rounded-xl bg-gradient-to-r from-accent-gold to-[#e8a317] px-4 py-3.5 text-sm font-semibold text-bg-deep disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {!connected
-            ? "Connect wallet"
-            : busy
-              ? "Confirm in wallet…"
-              : quoting
-                ? "Updating quote…"
-                : `Swap ${payToken.symbol} → ${receiveToken.symbol}`}
-        </button>
+              {!connected
+                ? "Connect wallet"
+                : busy
+                  ? "Confirm in wallet…"
+                  : quoting
+                    ? "Updating quote…"
+                    : `Swap ${payToken.symbol} → ${receiveToken.symbol}`}
+            </button>
+          </div>
+        </aside>
       </div>
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  hint,
+  valueClass,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  valueClass?: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-bg-elevated/70 px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+        {label}
+      </p>
+      <p
+        className={`mt-1 truncate font-mono text-lg text-foreground ${valueClass ?? ""}`}
+      >
+        {value}
+      </p>
+      {hint ? <p className="mt-1 text-[11px] text-muted">{hint}</p> : null}
     </div>
   );
 }

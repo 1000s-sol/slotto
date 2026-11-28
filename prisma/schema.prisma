@@ -319,6 +319,32 @@ model LotteryOnChainDrawMeta {
   @@unique([displayNumber])
 }
 
+/// Slotto Swap fills (for royalties totals + public trade tape).
+model SwapTrade {
+  id                  String   @id @default(cuid())
+  signature           String   @unique
+  wallet              String
+  inputMint           String
+  outputMint          String
+  inputSymbol         String
+  outputSymbol        String
+  /// Raw base units as decimal strings.
+  inputAmount         String
+  outputAmount        String
+  royaltyMint         String?
+  royaltyAmount       String?
+  royaltyWallet       String?
+  /// Project token mint when a royalties-bearing token was in the trade.
+  projectMint         String?
+  platformFeeLamports Int      @default(0)
+  routeLabels         Json?
+  createdAt           DateTime @default(now())
+
+  @@index([projectMint, createdAt])
+  @@index([createdAt])
+  @@index([wallet])
+}
+
 /// Cached mint → symbol/logo so buyback (and others) do not re-hit Dex/Helius every request.
 model TokenDisplayCache {
   mint      String   @id
