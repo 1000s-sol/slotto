@@ -25,9 +25,7 @@ export function parseDonationPercent(raw: unknown): SwapDonationPercent {
       : typeof raw === "string"
         ? Number(raw)
         : NaN;
-  if (
-    (SWAP_DONATION_PERCENTS as readonly number[]).includes(n)
-  ) {
+  if ((SWAP_DONATION_PERCENTS as readonly number[]).includes(n)) {
     return n as SwapDonationPercent;
   }
   return SWAP_DONATION_DEFAULT_PERCENT;
@@ -46,8 +44,10 @@ export type SwapToken = {
   royaltiesWallet?: string;
 };
 
-const empireRoyaltiesWallet =
-  process.env.NEXT_PUBLIC_SWAP_EMPIRE_ROYALTIES_WALLET?.trim() || "";
+function royaltiesWalletEnv(symbol: string): string {
+  const key = `NEXT_PUBLIC_SWAP_${symbol.toUpperCase()}_ROYALTIES_WALLET`;
+  return process.env[key]?.trim() || "";
+}
 
 /** Always-available quote legs while any Slotto project token is listed. */
 export const SWAP_BASE_TOKENS: SwapToken[] = [
@@ -70,8 +70,8 @@ export const SWAP_BASE_TOKENS: SwapToken[] = [
 ];
 
 /**
- * Project tokens currently enabled for Slotto Swap (EMPIRE test).
- * Add more rows later; UI only offers SOL / USDC / listed project tokens.
+ * Liquid project tokens enabled on the current Slotto draw (draw #9 mode=1).
+ * Chart / donation focus dropdown uses this list.
  */
 export const SWAP_PROJECT_TOKENS: SwapToken[] = [
   {
@@ -81,7 +81,43 @@ export const SWAP_PROJECT_TOKENS: SwapToken[] = [
     mint: SWAP_EMPIRE_MINT,
     decimals: 5,
     kind: "project",
-    royaltiesWallet: empireRoyaltiesWallet,
+    royaltiesWallet: royaltiesWalletEnv("EMPIRE"),
+  },
+  {
+    id: "blunana",
+    symbol: "BLUNANA",
+    name: "Blunana Coin",
+    mint: "C9vfeaCLhJy7sykgKnfzi6RikawQNoGtRKwsaupKavmV",
+    decimals: 6,
+    kind: "project",
+    royaltiesWallet: royaltiesWalletEnv("BLUNANA"),
+  },
+  {
+    id: "ldz",
+    symbol: "LDZ",
+    name: "Voodoo",
+    mint: "E5ZVeBMazQAYq4UEiSNRLxfMeRds9SKL31yPan7j5GJK",
+    decimals: 9,
+    kind: "project",
+    royaltiesWallet: royaltiesWalletEnv("LDZ"),
+  },
+  {
+    id: "ryc",
+    symbol: "RYC",
+    name: "The Rejects",
+    mint: "FPTaXcvgE4Jwf5NK4tLcZAqPqHooPgFxZ8yWbEaTZ6W5",
+    decimals: 9,
+    kind: "project",
+    royaltiesWallet: royaltiesWalletEnv("RYC"),
+  },
+  {
+    id: "serumx",
+    symbol: "SERUMX",
+    name: "Serumx",
+    mint: "64vQ6Km98vEZnz7a1MmgMjsaDYUL7RaLJCDmRiggBAGS",
+    decimals: 9,
+    kind: "project",
+    royaltiesWallet: royaltiesWalletEnv("SERUMX"),
   },
 ];
 

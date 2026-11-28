@@ -107,15 +107,17 @@ export function SwapPageClient() {
     () => tokens.filter((t) => t.kind === "project"),
     [tokens],
   );
-  const focusProject = projectTokens[0]!;
   const { publicKey, connected, signTransaction } = useWallet();
   const { setVisible } = useWalletModal();
 
+  const [focusProject, setFocusProject] = useState<SwapToken>(
+    () => projectTokens[0]!,
+  );
   const [payToken, setPayToken] = useState<SwapToken>(
     () => tokens.find((t) => t.symbol === "SOL") ?? tokens[0]!,
   );
   const [receiveToken, setReceiveToken] = useState<SwapToken>(
-    () => focusProject,
+    () => projectTokens[0]!,
   );
   const [amountStr, setAmountStr] = useState("1");
   const [donationPercent, setDonationPercent] = useState<SwapDonationPercent>(
@@ -382,12 +384,34 @@ export function SwapPageClient() {
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
             When you buy an NFT, marketplaces send a royalty cut to the project.
             Token swaps usually skip that. Slotto Swap fixes it: you trade
-            through the best DEX route, Slotto takes the same small platform fee
-            as ticket sales, and you choose a percent of the project-token side
-            to donate to the founder&apos;s designated wallet.
+            through the best DEX route and choose what percent of the
+            project-token side to donate — 100% of that cut goes straight to the
+            project wallet attached to that token.
           </p>
         </div>
-        <div className="shrink-0">
+        <div className="flex shrink-0 flex-col items-stretch gap-3 sm:items-end">
+          <label className="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+            Project token
+            <select
+              value={focusProject.id}
+              onChange={(e) => {
+                const next = projectTokens.find((t) => t.id === e.target.value);
+                if (!next) return;
+                setFocusProject(next);
+                // Keep the swap panel on the focused project when a project
+                // token is already selected on either leg.
+                if (receiveToken.kind === "project") setReceiveToken(next);
+                else if (payToken.kind === "project") setPayToken(next);
+              }}
+              className="min-w-[10rem] rounded-lg border border-border bg-bg-deep px-3 py-2 text-sm font-semibold normal-case tracking-normal text-foreground"
+            >
+              {projectTokens.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.symbol}
+                </option>
+              ))}
+            </select>
+          </label>
           <WalletConnectButton />
         </div>
       </header>
@@ -609,10 +633,10 @@ export function SwapPageClient() {
                   Project donation
                 </p>
                 <p className="mt-1 text-xs leading-snug text-muted">
-                  Donate a percent of the{" "}
-                  {activeProject?.symbol ?? "project token"} side to the wallet
-                  set by the project founder — like NFT royalties, but for
-                  token swaps.
+                  Pick a percent of the{" "}
+                  {activeProject?.symbol ?? "project token"} side. 100% of that
+                  donation goes to the project wallet attached to this token —
+                  like NFT royalties, but for swaps.
                 </p>
                 <div className="mt-3 grid grid-cols-4 gap-1.5">
                   {SWAP_DONATION_PERCENTS.map((pct) => {
@@ -689,9 +713,9 @@ export function SwapPageClient() {
               <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
                 {missingRoyaltyWallet} project wallet is not set yet. Add{" "}
                 <code className="text-[11px]">
-                  NEXT_PUBLIC_SWAP_EMPIRE_ROYALTIES_WALLET
+                  NEXT_PUBLIC_SWAP_{missingRoyaltyWallet}_ROYALTIES_WALLET
                 </code>{" "}
-                to enable EMPIRE donations.
+                to enable donations for this token.
               </p>
             ) : null}
             {quoteError ? (
