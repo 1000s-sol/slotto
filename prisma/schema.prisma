@@ -359,6 +359,7 @@ model TokenDisplayCache {
 }
 
 /// Founder buyback: SOL payment first, then vault token payout (no co-signed tx).
+/// Only automated buybacks — pre-automation manual buys are not recorded.
 model FounderBuybackPayout {
   id               String    @id @default(cuid())
   solTxSignature   String    @unique
@@ -369,10 +370,13 @@ model FounderBuybackPayout {
   tokenAmountRaw   String
   lamports         String
   percent          Int
-  /// pending processing | paying | completed
+  symbol           String?
+  decimals         Int?
+  /// processing | paying | completed
   status           String
   createdAt        DateTime  @default(now())
   completedAt      DateTime?
 
   @@index([discordId, status])
+  @@index([createdAt])
 }

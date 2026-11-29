@@ -26,6 +26,11 @@ import { isFreeEntryMint } from "./free-entry";
 import { LOTTERY_TEAM_VAULT } from "./recipients";
 import { withLotteryServerRpc } from "./server-rpc";
 
+import {
+  projectHasFounderDiscordConfigured,
+  projectSlugForFounderMint,
+} from "@/lib/founder/config";
+
 import { BUYBACK_RATE } from "./buyback-rate";
 
 export { BUYBACK_RATE };
@@ -44,6 +49,8 @@ export type BuybackTokenRow = {
   symbol: string;
   imageUrl: string | null;
   projectSlug: string | null;
+  /** Project has a Discord founder ID configured in founder allowlist. */
+  founderVerified: boolean;
   totalTicketsSold: number;
   tokensHeld: number;
   tokensHeldRaw: string;
@@ -288,12 +295,19 @@ export async function fetchBuybackSnapshot(): Promise<BuybackSnapshot> {
       (a, b) => b.onChainDrawId - a.onChainDrawId,
     );
 
+    const projectSlug =
+      project?.slug?.trim() || projectSlugForFounderMint(mint) || null;
+
     return {
       mint,
       name,
       symbol,
       imageUrl,
-      projectSlug: project?.slug ?? null,
+      projectSlug,
+      founderVerified: projectHasFounderDiscordConfigured({
+        projectSlug,
+        mint,
+      }),
       totalTicketsSold: agg.totalTicketsSold,
       tokensHeld,
       tokensHeldRaw: bal.totalAmount,

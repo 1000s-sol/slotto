@@ -51,6 +51,17 @@ export function projectSlugForFounderMint(
   return FOUNDER_PROJECT_SLUG_BY_MINT[key] ?? null;
 }
 
+/** True when we have a project Discord founder ID on file (public “verified” tick). */
+export function projectHasFounderDiscordConfigured(opts: {
+  projectSlug?: string | null;
+  mint?: string | null;
+}): boolean {
+  const slug =
+    opts.projectSlug?.trim() || projectSlugForFounderMint(opts.mint) || null;
+  if (!slug) return false;
+  return Boolean(FOUNDER_DISCORD_BY_PROJECT_SLUG[slug]);
+}
+
 export function canManageProjectAsFounder(opts: {
   discordId: string | null | undefined;
   projectSlug: string | null | undefined;

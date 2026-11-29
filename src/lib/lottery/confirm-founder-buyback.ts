@@ -139,8 +139,8 @@ export async function confirmFounderBuyback(opts: {
       await prisma.$executeRawUnsafe(
         `INSERT INTO "FounderBuybackPayout" (
            "id", "solTxSignature", "discordId", "buyerWallet", "mint",
-           "tokenAmountRaw", "lamports", "percent", "status"
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'processing')`,
+           "tokenAmountRaw", "lamports", "percent", "symbol", "decimals", "status"
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'processing')`,
         randomUUID(),
         opts.solTxSignature,
         opts.discordId,
@@ -149,6 +149,8 @@ export async function confirmFounderBuyback(opts: {
         opts.quote.tokenAmountRaw,
         opts.quote.lamports,
         opts.quote.percent,
+        opts.quote.symbol,
+        opts.quote.decimals,
       );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

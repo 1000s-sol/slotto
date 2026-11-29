@@ -9,7 +9,9 @@ import type {
   BuybackSnapshot,
   BuybackTokenRow,
 } from "@/lib/lottery/buyback-data";
+import type { BuybackHistoryItem } from "@/lib/lottery/buyback-history";
 import { BUYBACK_PERCENT } from "@/lib/lottery/buyback-rate";
+import { solscanTxUrl } from "@/lib/lottery/config";
 import { formatBuybackLoadError } from "@/lib/lottery/user-facing-error";
 
 type Currency = "SOL" | "USDC";
@@ -37,6 +39,67 @@ function formatTokensHeld(n: number): string {
     return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
   }
   return n.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+}
+
+function FounderVerifiedTick({ label }: { label?: string }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-accent-cyan"
+      title={label ?? "Founder Discord ID on file"}
+    >
+      <svg
+        viewBox="0 0 20 20"
+        className="h-3.5 w-3.5 shrink-0"
+        aria-hidden
+      >
+        <circle cx="10" cy="10" r="10" fill="currentColor" opacity="0.2" />
+        <path
+          d="M5.5 10.2 8.4 13l6-6.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="sr-only">{label ?? "Founder verified"}</span>
+    </span>
+  );
+}
+
+function shortenWallet(w: string): string {
+  if (w.length < 10) return w;
+  return `${w.slice(0, 4)}…${w.slice(-4)}`;
+}
+
+function formatHistorySol(n: number): string {
+  return `${n.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  })} SOL`;
+}
+
+function formatHistoryTokens(n: number, symbol: string): string {
+  const amount =
+    n >= 1
+      ? n.toLocaleString(undefined, { maximumFractionDigits: 4 })
+      : n.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+  return `${amount} ${symbol}`;
+}
+
+function relativeTime(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "—";
+  const sec = Math.round((Date.now() - t) / 1000);
+  if (sec < 60) return "just now";
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return new Date(iso).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatMoney(
@@ -251,6 +314,7 @@ export function BuybackPageClient() {
   const [selected, setSelected] = useState<BuybackTokenRow | null>(null);
   const [founder, setFounder] = useState<FounderMe | null>(null);
   const [expandedMint, setExpandedMint] = useState<string | null>(null);
+  const [history, setHistory] = useState<BuybackHistoryItem[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -280,10 +344,35 @@ export function BuybackPageClient() {
     }
   }, []);
 
+  const loadHistory = useCallback(async () => {
+    try {
+      const res = await fetch("/api/buyback/history?limit=40", {
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        transactions?: BuybackHistoryItem[];
+      };
+      if (res.ok) setHistory(json.transactions ?? []);
+    } catch {
+      /* keep prior history */
+    }
+  }, []);
+
+  const refreshAll = useCallback(() => {
+    void load();
+    void loadHistory();
+  }, [load, loadHistory]);
+
   useEffect(() => {
     void load();
     void loadFounder();
-  }, [load, loadFounder]);
+    void loadHistory();
+  }, [load, loadFounder, loadHistory]);
+
+  useEffect(() => {
+    const t = window.setInterval(() => void loadHistory(), 30_000);
+    return () => window.clearInterval(t);
+  }, [loadHistory]);
 
   const founderRows =
     data?.tokens.filter((row) => canFounderManageRow(founder, row)) ?? [];
@@ -444,10 +533,13 @@ export function BuybackPageClient() {
                         symbol={row.symbol}
                       />
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-foreground">
-                          {row.name}
+                        <p className="flex min-w-0 items-center gap-1.5 truncate font-medium text-foreground">
+                          <span className="truncate">{row.name}</span>
+                          {row.founderVerified ? (
+                            <FounderVerifiedTick label="Founder Discord verified" />
+                          ) : null}
                           {isFounder ? (
-                            <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-accent-cyan">
+                            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-accent-cyan">
                               Founder
                             </span>
                           ) : null}
@@ -493,7 +585,7 @@ export function BuybackPageClient() {
                     <FounderBuybackPanel
                       row={row}
                       currency={currency}
-                      onComplete={() => void load()}
+                      onComplete={refreshAll}
                     />
                   </div>
                 ) : null}
@@ -503,10 +595,113 @@ export function BuybackPageClient() {
         </div>
       ) : null}
 
+      <section className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">
+              Buyback activity
+            </h2>
+            <p className="mt-1 text-xs text-muted">
+              Automated buybacks only — SOL paid by the founder, tokens sent from
+              the vault. Manual buybacks before this system are not listed.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadHistory()}
+            className="rounded-lg border border-border px-2.5 py-1 text-xs text-muted hover:text-foreground"
+          >
+            Refresh
+          </button>
+        </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-border bg-bg-elevated/70">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs uppercase tracking-wide text-muted">
+                <th className="px-4 py-3 font-medium">When</th>
+                <th className="px-4 py-3 font-medium">Project</th>
+                <th className="px-4 py-3 font-medium">Sent</th>
+                <th className="px-4 py-3 font-medium">Received</th>
+                <th className="px-4 py-3 font-medium">Wallet</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-4 py-8 text-center text-sm text-muted"
+                  >
+                    No automated buybacks yet.
+                  </td>
+                </tr>
+              ) : (
+                history.map((tx) => (
+                  <tr
+                    key={tx.id}
+                    className="border-b border-border/50 last:border-b-0"
+                  >
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
+                      {relativeTime(tx.completedAt ?? tx.createdAt)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="font-medium text-foreground">
+                        {tx.symbol}
+                      </span>
+                      <span className="ml-2 text-xs text-muted">
+                        {tx.percent}%
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <a
+                        href={solscanTxUrl(tx.solTxSignature)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold tabular-nums text-accent-cyan hover:underline"
+                      >
+                        {formatHistorySol(tx.solAmount)}
+                      </a>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {tx.tokenTxSignature ? (
+                        <a
+                          href={solscanTxUrl(tx.tokenTxSignature)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold tabular-nums text-accent-gold hover:underline"
+                        >
+                          {formatHistoryTokens(tx.tokenAmount, tx.symbol)}
+                        </a>
+                      ) : (
+                        <span className="tabular-nums text-muted">
+                          {formatHistoryTokens(tx.tokenAmount, tx.symbol)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-muted">
+                      {shortenWallet(tx.buyerWallet)}
+                    </td>
+                    <td className="px-4 py-3 text-xs capitalize text-muted">
+                      {tx.status === "completed"
+                        ? "complete"
+                        : tx.status === "paying" || tx.status === "processing"
+                          ? "paying tokens…"
+                          : tx.status}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       {data ? (
         <p className="text-xs text-muted">
-          Prices refresh about every minute. Click a row for ticket sales by
-          draw.
+          Prices refresh about every minute. Cyan checkmarks mark projects with a
+          founder Discord ID on file. Click a row for ticket sales by draw.
         </p>
       ) : null}
 

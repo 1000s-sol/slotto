@@ -17,11 +17,21 @@ export function ensureFounderBuybackPayoutsTable(): Promise<void> {
           "tokenAmountRaw" TEXT NOT NULL,
           "lamports" TEXT NOT NULL,
           "percent" INTEGER NOT NULL,
+          "symbol" TEXT,
+          "decimals" INTEGER,
           "status" TEXT NOT NULL,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "completedAt" TIMESTAMP(3),
           CONSTRAINT "FounderBuybackPayout_pkey" PRIMARY KEY ("id")
         )
+      `);
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE "FounderBuybackPayout"
+          ADD COLUMN IF NOT EXISTS "symbol" TEXT
+      `);
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE "FounderBuybackPayout"
+          ADD COLUMN IF NOT EXISTS "decimals" INTEGER
       `);
       await prisma.$executeRawUnsafe(`
         CREATE UNIQUE INDEX IF NOT EXISTS "FounderBuybackPayout_solTxSignature_key"
@@ -30,6 +40,10 @@ export function ensureFounderBuybackPayoutsTable(): Promise<void> {
       await prisma.$executeRawUnsafe(`
         CREATE INDEX IF NOT EXISTS "FounderBuybackPayout_discordId_status_idx"
           ON "FounderBuybackPayout"("discordId", "status")
+      `);
+      await prisma.$executeRawUnsafe(`
+        CREATE INDEX IF NOT EXISTS "FounderBuybackPayout_createdAt_idx"
+          ON "FounderBuybackPayout"("createdAt" DESC)
       `);
     })().catch((e) => {
       tableReady = null;
