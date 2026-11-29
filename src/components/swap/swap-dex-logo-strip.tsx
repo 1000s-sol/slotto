@@ -20,21 +20,28 @@ function DexIcon({
   const shell =
     size === "desktop"
       ? "flex aspect-square w-full max-w-[4.5rem] items-center justify-center bg-transparent"
-      : "flex h-11 w-11 items-center justify-center bg-transparent";
+      : "flex h-12 w-12 items-center justify-center bg-transparent";
 
   const img =
     size === "desktop"
       ? on
-        ? "h-[85%] w-[85%] object-contain brightness-125 contrast-110 transition-all duration-500 scale-110"
-        : "h-[75%] w-[75%] object-contain opacity-50 brightness-75 grayscale-[40%] transition-all duration-500 scale-95"
+        ? "h-[85%] w-[85%] object-contain brightness-110 contrast-105 transition-all duration-500 scale-110"
+        : "h-[75%] w-[75%] object-contain opacity-55 transition-all duration-500 scale-95"
       : on
-        ? "h-9 w-9 object-contain brightness-125 contrast-110 transition-all duration-300 scale-110"
-        : "h-8 w-8 object-contain opacity-50 brightness-75 grayscale-[40%] transition-all duration-300 scale-90";
+        ? "h-10 w-10 object-contain brightness-110 contrast-105 transition-all duration-300 scale-110"
+        : "h-9 w-9 object-contain opacity-55 transition-all duration-300 scale-90";
 
   return (
     <div className={shell}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={dex.src} alt="" width={48} height={48} className={img} />
+      <img
+        src={dex.src}
+        alt=""
+        width={48}
+        height={48}
+        className={img}
+        decoding="async"
+      />
     </div>
   );
 }
@@ -92,9 +99,9 @@ export function SwapDexLogoStrip() {
         Routes across
       </p>
 
-      {/* Desktop / tablet: fill available width, sequential highlight */}
+      {/* Tablet / desktop: fill available width, sequential highlight */}
       <div
-        className="mt-3 hidden h-[5.25rem] items-start justify-between gap-2 md:flex lg:h-[5.75rem]"
+        className="mt-3 hidden h-[5.25rem] items-start justify-between gap-2 sm:flex lg:h-[5.75rem]"
         aria-live="polite"
         aria-atomic="true"
       >
@@ -120,10 +127,10 @@ export function SwapDexLogoStrip() {
         })}
       </div>
 
-      {/* Mobile: single-row scrolling ticker; middle logo always highlighted */}
+      {/* Phone: single-row scrolling ticker; middle logo always highlighted */}
       <div
         ref={mobileViewportRef}
-        className="relative mt-3 h-16 overflow-hidden md:hidden"
+        className="relative mt-3 h-[4.25rem] overflow-hidden sm:hidden"
         aria-live="polite"
         aria-atomic="true"
       >
@@ -151,7 +158,7 @@ export function SwapDexLogoStrip() {
               <div
                 key={`${dex.id}-${i}`}
                 data-dex-i={logical}
-                className="relative flex h-16 w-14 shrink-0 flex-col items-center"
+                className="relative flex h-[4.25rem] w-14 shrink-0 flex-col items-center"
               >
                 <DexIcon dex={dex} on={on} size="mobile" />
                 <span
