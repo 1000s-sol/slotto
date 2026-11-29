@@ -1,13 +1,9 @@
 import fs from "node:fs";
 
 import { Keypair, PublicKey } from "@solana/web3.js";
-import bs58Mod from "bs58";
+import bs58 from "bs58";
 
 import { LOTTERY_TEAM_VAULT } from "./recipients";
-
-const bs58 = (bs58Mod as { decode?: (s: string) => Uint8Array }).decode
-  ? (bs58Mod as { decode: (s: string) => Uint8Array })
-  : ((bs58Mod as { default: { decode: (s: string) => Uint8Array } }).default);
 
 export type TeamVaultSignerStatus =
   | { configured: true; pubkey: string; keypair: Keypair }

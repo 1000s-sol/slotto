@@ -247,9 +247,9 @@ export function FounderBuybackPanel({
             : `Confirm ${percent}% buyback`;
 
   return (
-    <div className="rounded-xl border border-accent-cyan/30 bg-accent-cyan/5 p-4">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-accent-cyan/30 bg-accent-cyan/5 p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent-cyan">
             Founder buyback
           </p>
@@ -257,7 +257,7 @@ export function FounderBuybackPanel({
             Buy back {row.symbol} at {BUYBACK_PERCENT}% of market value
           </p>
         </div>
-        <p className="text-xs text-muted">
+        <p className="shrink-0 text-xs text-muted">
           Vault: {formatTokens(row.tokensHeld)} {row.symbol}
         </p>
       </div>
@@ -327,10 +327,10 @@ export function FounderBuybackPanel({
       </dl>
 
       {vaultHint && !error ? (
-        <p className="mt-3 text-xs text-amber-200">{vaultHint}</p>
+        <p className="mt-3 break-words text-xs text-amber-200">{vaultHint}</p>
       ) : null}
       {error ? (
-        <p className="mt-3 text-xs text-red-300">{error}</p>
+        <p className="mt-3 break-words text-xs text-red-300">{error}</p>
       ) : null}
       {signature ? (
         <p className="mt-3 text-xs text-accent-cyan">

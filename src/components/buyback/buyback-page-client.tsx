@@ -494,12 +494,15 @@ export function BuybackPageClient() {
                     </tr>
                     {isFounder && expanded ? (
                       <tr className="border-b border-border/50">
-                        <td colSpan={6} className="px-4 py-4">
-                          <FounderBuybackPanel
-                            row={row}
-                            currency={currency}
-                            onComplete={() => void load()}
-                          />
+                        <td colSpan={6} className="p-0">
+                          {/* sticky left so the panel stays viewport-width inside the wide table scroll */}
+                          <div className="sticky left-0 w-[min(100vw-1.5rem,48rem)] max-w-[100vw] px-3 py-4 sm:px-4">
+                            <FounderBuybackPanel
+                              row={row}
+                              currency={currency}
+                              onComplete={() => void load()}
+                            />
+                          </div>
                         </td>
                       </tr>
                     ) : null}
