@@ -61,7 +61,8 @@ h3 {
  * Firefox: with color-scheme: dark (Tailwind .dark on <html>), transparent PNGs
  * can get an opaque black backing. Force light scheme on these imgs only.
  */
-img[src^="/brand/"] {
+img[src^="/brand/"],
+img[src^="/dex-logos/"] {
   color-scheme: light;
   forced-color-adjust: none;
   background-color: transparent !important;

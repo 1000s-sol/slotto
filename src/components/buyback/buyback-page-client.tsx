@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { signIn } from "next-auth/react";
+import { Fragment, useCallback, useEffect, useId, useState } from "react";
 
+import { FounderBuybackPanel } from "@/components/buyback/founder-buyback-panel";
+import { DiscordLogo } from "@/components/discord-logo";
 import type {
   BuybackSnapshot,
   BuybackTokenRow,
@@ -10,6 +13,15 @@ import { BUYBACK_PERCENT } from "@/lib/lottery/buyback-rate";
 import { formatBuybackLoadError } from "@/lib/lottery/user-facing-error";
 
 type Currency = "SOL" | "USDC";
+
+type FounderMe = {
+  loggedIn: boolean;
+  hasDiscord: boolean;
+  discordUsername: string | null;
+  isGlobalFounder: boolean;
+  managedMints: string[];
+  managedSlugs: string[];
+};
 
 function formatTickets(n: number): string {
   return n.toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -223,12 +235,22 @@ function DrawBreakdownModal({
   );
 }
 
+function canFounderManageRow(me: FounderMe | null, row: BuybackTokenRow): boolean {
+  if (!me?.hasDiscord) return false;
+  if (me.isGlobalFounder) return true;
+  if (me.managedMints.includes(row.mint)) return true;
+  if (row.projectSlug && me.managedSlugs.includes(row.projectSlug)) return true;
+  return false;
+}
+
 export function BuybackPageClient() {
   const [currency, setCurrency] = useState<Currency>("SOL");
   const [data, setData] = useState<BuybackSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<BuybackTokenRow | null>(null);
+  const [founder, setFounder] = useState<FounderMe | null>(null);
+  const [expandedMint, setExpandedMint] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -248,9 +270,23 @@ export function BuybackPageClient() {
     }
   }, []);
 
+  const loadFounder = useCallback(async () => {
+    try {
+      const res = await fetch("/api/founder/me", { cache: "no-store" });
+      const json = (await res.json()) as FounderMe;
+      setFounder(json);
+    } catch {
+      setFounder(null);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadFounder();
+  }, [load, loadFounder]);
+
+  const founderRows =
+    data?.tokens.filter((row) => canFounderManageRow(founder, row)) ?? [];
 
   return (
     <div className="space-y-8">
@@ -264,6 +300,40 @@ export function BuybackPageClient() {
           — a {100 - BUYBACK_PERCENT}% saving versus buying the same tokens on the open market.
         </p>
       </header>
+
+      {!founder?.hasDiscord ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-bg-elevated/70 px-4 py-3">
+          <p className="text-sm text-muted">
+            Project founders: connect Discord to unlock buyback controls for
+            your token.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              void signIn("discord", { callbackUrl: window.location.href })
+            }
+            className="inline-flex items-center gap-2 rounded-lg bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white"
+          >
+            <DiscordLogo size={16} variant="white" className="shrink-0" />
+            Connect Discord
+          </button>
+        </div>
+      ) : founderRows.length > 0 ? (
+        <div className="rounded-2xl border border-accent-cyan/30 bg-accent-cyan/5 px-4 py-3 text-sm text-muted">
+          Signed in as{" "}
+          <span className="font-semibold text-foreground">
+            {founder.discordUsername ?? "founder"}
+          </span>
+          {founder.isGlobalFounder ? " · full founder access" : null}. Open a
+          token below to set buyback amount.
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-border bg-bg-elevated/70 px-4 py-3 text-sm text-muted">
+          Discord connected
+          {founder.discordUsername ? ` as ${founder.discordUsername}` : ""}.
+          No founder buyback is assigned to this account yet.
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">
@@ -340,55 +410,98 @@ export function BuybackPageClient() {
               </tr>
             </thead>
             <tbody>
-              {data.tokens.map((row) => (
-                <tr
-                  key={row.mint}
-                  className="cursor-pointer border-b border-border/50 transition hover:bg-white/5"
-                  onClick={() => setSelected(row)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelected(row);
-                    }
-                  }}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Open sales breakdown for ${row.name}`}
-                >
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <TokenAvatar
-                        imageUrl={row.imageUrl}
-                        symbol={row.symbol}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-foreground">
-                          {row.name}
-                        </p>
-                        <p className="truncate text-xs text-muted">
-                          {row.symbol}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatTickets(row.totalTicketsSold)}
-                    <span className="ml-1 text-xs text-muted">tickets</span>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatTokensHeld(row.tokensHeld)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoney(currency, row.valueSol, row.valueUsd)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-accent-cyan">
-                    {formatMoney(currency, row.buybackSol, row.buybackUsd)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-accent-gold">
-                    {formatMoney(currency, row.savingSol, row.savingUsd)}
-                  </td>
-                </tr>
-              ))}
+              {data.tokens.map((row) => {
+                const isFounder = canFounderManageRow(founder, row);
+                const expanded = expandedMint === row.mint;
+                return (
+                  <Fragment key={row.mint}>
+                    <tr
+                      className="cursor-pointer border-b border-border/50 transition hover:bg-white/5"
+                      onClick={() => {
+                        if (isFounder) {
+                          setExpandedMint(expanded ? null : row.mint);
+                        } else {
+                          setSelected(row);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          if (isFounder) {
+                            setExpandedMint(expanded ? null : row.mint);
+                          } else {
+                            setSelected(row);
+                          }
+                        }
+                      }}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={
+                        isFounder
+                          ? `Open founder buyback for ${row.name}`
+                          : `Open sales breakdown for ${row.name}`
+                      }
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <TokenAvatar
+                            imageUrl={row.imageUrl}
+                            symbol={row.symbol}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-foreground">
+                              {row.name}
+                              {isFounder ? (
+                                <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-accent-cyan">
+                                  Founder
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="truncate text-xs text-muted">
+                              {row.symbol}
+                              {isFounder ? (
+                                <button
+                                  type="button"
+                                  className="ml-2 text-accent-cyan underline-offset-2 hover:underline"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelected(row);
+                                  }}
+                                >
+                                  sales by draw
+                                </button>
+                              ) : null}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {formatTickets(row.totalTicketsSold)}
+                        <span className="ml-1 text-xs text-muted">tickets</span>
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {formatTokensHeld(row.tokensHeld)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {formatMoney(currency, row.valueSol, row.valueUsd)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-accent-cyan">
+                        {formatMoney(currency, row.buybackSol, row.buybackUsd)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-accent-gold">
+                        {formatMoney(currency, row.savingSol, row.savingUsd)}
+                      </td>
+                    </tr>
+                    {isFounder && expanded ? (
+                      <tr className="border-b border-border/50">
+                        <td colSpan={6} className="px-4 py-4">
+                          <FounderBuybackPanel row={row} currency={currency} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

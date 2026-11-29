@@ -44,7 +44,7 @@ export type SwapToken = {
   royaltiesWallet?: string;
 };
 
-function royaltiesWalletEnv(symbol: string): string {
+export function royaltiesWalletEnv(symbol: string): string {
   const key = `NEXT_PUBLIC_SWAP_${symbol.toUpperCase()}_ROYALTIES_WALLET`;
   return process.env[key]?.trim() || "";
 }

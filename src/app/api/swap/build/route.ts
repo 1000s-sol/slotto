@@ -4,9 +4,9 @@ import { withLotteryServerRpc } from "@/lib/lottery/server-rpc";
 import {
   donationPercentToBps,
   parseDonationPercent,
-  swapTokenByMint,
 } from "@/lib/swap/config";
 import { buildSwapVersionedTransaction } from "@/lib/swap/build-swap-transaction";
+import { resolveSwapTokenByMint } from "@/lib/swap/royalties-wallets-db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -48,8 +48,10 @@ export async function POST(request: Request) {
   const donationPercent = parseDonationPercent(body.donationPercent);
   const royaltiesBps = donationPercentToBps(donationPercent);
 
-  const input = swapTokenByMint(inputMint);
-  const output = swapTokenByMint(outputMint);
+  const [input, output] = await Promise.all([
+    resolveSwapTokenByMint(inputMint),
+    resolveSwapTokenByMint(outputMint),
+  ]);
   if (!userPublicKey || userPublicKey.length < 32) {
     return NextResponse.json({ error: "Invalid wallet" }, { status: 400 });
   }

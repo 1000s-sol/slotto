@@ -1,8 +1,20 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+
 import { fetchHeliusTokenMeta, normalizeImageUrl } from "@/lib/helius-token-meta";
 import { resolveTokenDisplays } from "@/lib/token-display-cache";
 
 function abbrevMint(mint: string) {
   return `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+}
+
+/** Local convention: `public/project-images/{slug}-token.png` when DB tokenImageUrl is empty. */
+export function localProjectTokenImageUrl(slug: string | null | undefined): string | null {
+  const s = slug?.trim();
+  if (!s) return null;
+  const file = `${s}-token.png`;
+  const abs = path.join(process.cwd(), "public", "project-images", file);
+  return existsSync(abs) ? `/project-images/${file}` : null;
 }
 
 type DexRow = {

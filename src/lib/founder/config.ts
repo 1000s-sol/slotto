@@ -1,0 +1,68 @@
+import { SWAP_EMPIRE_MINT } from "@/lib/swap/config";
+
+/**
+ * Central founder auth — sees every project’s buyback + royalties controls.
+ * Add IDs here when you paste them in chat.
+ */
+export const FOUNDER_GLOBAL_DISCORD_IDS = new Set<string>([
+  "931160720261939230", // Tom
+]);
+
+/**
+ * One Discord ID per project slug. Buybacks / royalties stay gated until set.
+ */
+export const FOUNDER_DISCORD_BY_PROJECT_SLUG: Readonly<Record<string, string>> =
+  {
+    "omerta-empire-city": "308756045835272192", // Mike (Omerta Empire City)
+  };
+
+/** Mint → project slug for swap tokens (when a buyback row has no slug yet). */
+export const FOUNDER_PROJECT_SLUG_BY_MINT: Readonly<Record<string, string>> = {
+  [SWAP_EMPIRE_MINT]: "omerta-empire-city",
+};
+
+export function isGlobalFounderDiscordId(discordId: string | null | undefined): boolean {
+  const id = discordId?.trim();
+  return !!id && FOUNDER_GLOBAL_DISCORD_IDS.has(id);
+}
+
+export function founderDiscordIdForProjectSlug(
+  slug: string | null | undefined,
+): string | null {
+  const key = slug?.trim();
+  if (!key) return null;
+  return FOUNDER_DISCORD_BY_PROJECT_SLUG[key] ?? null;
+}
+
+export function projectSlugForFounderMint(
+  mint: string | null | undefined,
+): string | null {
+  const key = mint?.trim();
+  if (!key) return null;
+  return FOUNDER_PROJECT_SLUG_BY_MINT[key] ?? null;
+}
+
+export function canManageProjectAsFounder(opts: {
+  discordId: string | null | undefined;
+  projectSlug: string | null | undefined;
+}): boolean {
+  if (isGlobalFounderDiscordId(opts.discordId)) return true;
+  const id = opts.discordId?.trim();
+  const slug = opts.projectSlug?.trim();
+  if (!id || !slug) return false;
+  return FOUNDER_DISCORD_BY_PROJECT_SLUG[slug] === id;
+}
+
+export function canManageMintAsFounder(opts: {
+  discordId: string | null | undefined;
+  mint: string | null | undefined;
+  projectSlug?: string | null | undefined;
+}): boolean {
+  if (isGlobalFounderDiscordId(opts.discordId)) return true;
+  const slug =
+    opts.projectSlug?.trim() || projectSlugForFounderMint(opts.mint) || null;
+  return canManageProjectAsFounder({
+    discordId: opts.discordId,
+    projectSlug: slug,
+  });
+}

@@ -6,6 +6,8 @@ import { VersionedTransaction } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { WalletConnectButton } from "@/components/solana/wallet-connect-button";
+import { FounderRoyaltiesPanel } from "@/components/swap/founder-royalties-panel";
+import { SwapDexLogoStrip } from "@/components/swap/swap-dex-logo-strip";
 import { solscanTxUrl } from "@/lib/lottery/config";
 import { confirmSignatureViaApi } from "@/lib/lottery/confirm-signature-client";
 import {
@@ -102,7 +104,7 @@ function relativeTime(iso: string): string {
 }
 
 export function SwapPageClient() {
-  const tokens = useMemo(() => swapListedTokens(), []);
+  const [tokens, setTokens] = useState<SwapToken[]>(() => swapListedTokens());
   const projectTokens = useMemo(
     () => tokens.filter((t) => t.kind === "project"),
     [tokens],
@@ -156,6 +158,28 @@ export function SwapPageClient() {
     if (involved.royaltiesWallet?.trim()) return null;
     return involved.symbol;
   }, [payToken, receiveToken]);
+
+  const refreshTokens = useCallback(async () => {
+    try {
+      const res = await fetch("/api/swap/tokens", { cache: "no-store" });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        tokens?: SwapToken[];
+      };
+      if (!res.ok || !json.tokens?.length) return;
+      setTokens(json.tokens);
+      const byMint = new Map(json.tokens.map((t) => [t.mint, t]));
+      setFocusProject((prev) => byMint.get(prev.mint) ?? prev);
+      setPayToken((prev) => byMint.get(prev.mint) ?? prev);
+      setReceiveToken((prev) => byMint.get(prev.mint) ?? prev);
+    } catch {
+      /* keep static list */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshTokens();
+  }, [refreshTokens]);
 
   const refreshMarket = useCallback(async () => {
     try {
@@ -388,6 +412,7 @@ export function SwapPageClient() {
             project-token side to donate — 100% of that cut goes straight to the
             project wallet attached to that token.
           </p>
+          <SwapDexLogoStrip />
         </div>
         <div className="flex shrink-0 flex-col items-stretch gap-3 sm:items-end">
           <label className="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
@@ -415,6 +440,14 @@ export function SwapPageClient() {
           <WalletConnectButton />
         </div>
       </header>
+
+      <div className="mb-6">
+        <FounderRoyaltiesPanel
+          mint={focusProject.mint}
+          symbol={focusProject.symbol}
+          onWalletSaved={() => void refreshTokens()}
+        />
+      </div>
 
       {/* Price / royalties strip */}
       <section className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -711,11 +744,10 @@ export function SwapPageClient() {
 
             {missingRoyaltyWallet ? (
               <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
-                {missingRoyaltyWallet} project wallet is not set yet. Add{" "}
-                <code className="text-[11px]">
-                  NEXT_PUBLIC_SWAP_{missingRoyaltyWallet}_ROYALTIES_WALLET
-                </code>{" "}
-                to enable donations for this token.
+                <span className="mr-1 font-bold">!</span>
+                {missingRoyaltyWallet} project donation wallet is not set yet.
+                Swaps for this token stay off until the founder saves a wallet
+                above.
               </p>
             ) : null}
             {quoteError ? (

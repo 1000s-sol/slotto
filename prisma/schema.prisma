@@ -116,6 +116,8 @@ model Project {
   socialCountsAt   DateTime?
   websiteUrl       String?
   tokenMint        String?
+  /// Founder-set wallet that receives Slotto Swap project donations.
+  royaltiesWallet  String?
   /// When true (default), token is tradeable — Dex/Birdeye. When false, use tokenImageUrl and Solscan.
   tokenLiquid      Boolean      @default(true)
   /// Custom logo for non-liquid project tokens (URL or /uploads/…)
