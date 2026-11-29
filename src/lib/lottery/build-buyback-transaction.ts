@@ -108,9 +108,7 @@ export async function buildFounderBuybackTransaction(opts: {
   tx.sign([vaultKp]);
 
   return {
-    transactionBase64: Buffer.from(
-      tx.serialize({ requireAllSignatures: false }),
-    ).toString("base64"),
+    transactionBase64: Buffer.from(tx.serialize()).toString("base64"),
     quote: opts.quote,
   };
 }
