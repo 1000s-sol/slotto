@@ -1,5 +1,8 @@
 import { SWAP_EMPIRE_MINT } from "@/lib/swap/config";
 
+/** Solana Deads project token mint (swap list). */
+const SWAP_DEADS_MINT = "DEADsWJZaonaiZPFkrqEEBGf43mzA5uHeHpwgy9dW666";
+
 /**
  * Central founder auth — sees every project’s buyback + royalties controls.
  * Add IDs here when you paste them in chat.
@@ -17,12 +20,14 @@ export const FOUNDER_DISCORD_BY_PROJECT_SLUG: Readonly<Record<string, string>> =
     "the-rejects": "723728290002763798", // The Rejects founder
     "mnk3y-labs": "890995564949434468", // Mnk3ys founder
     lunarverse: "1194079661794263090", // Lunarverse founder
+    "solana-deads": "898793340693266442", // Solana Deads founder
     "omerta-empire-city": "308756045835272192", // Mike (Omerta Empire City)
   };
 
 /** Mint → project slug for swap tokens (when a buyback row has no slug yet). */
 export const FOUNDER_PROJECT_SLUG_BY_MINT: Readonly<Record<string, string>> = {
   [SWAP_EMPIRE_MINT]: "omerta-empire-city",
+  [SWAP_DEADS_MINT]: "solana-deads",
 };
 
 export function isGlobalFounderDiscordId(discordId: string | null | undefined): boolean {
