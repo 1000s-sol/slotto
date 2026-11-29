@@ -4,6 +4,10 @@ import {
 } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 
+import {
+  projectHasFounderDiscordConfigured,
+  projectSlugForFounderMint,
+} from "@/lib/founder/config";
 import { prisma } from "@/lib/prisma";
 import {
   resolveTokenDisplays,
@@ -25,12 +29,6 @@ import {
 import { isFreeEntryMint } from "./free-entry";
 import { LOTTERY_TEAM_VAULT } from "./recipients";
 import { withLotteryServerRpc } from "./server-rpc";
-
-import {
-  projectHasFounderDiscordConfigured,
-  projectSlugForFounderMint,
-} from "@/lib/founder/config";
-
 import { BUYBACK_RATE } from "./buyback-rate";
 
 export { BUYBACK_RATE };
