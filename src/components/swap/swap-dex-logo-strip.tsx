@@ -19,21 +19,17 @@ function DexIcon({
 }) {
   const shell =
     size === "desktop"
-      ? on
-        ? "flex aspect-square w-full max-w-[4.5rem] items-center justify-center rounded-2xl bg-white/10 ring-1 ring-accent-gold/50 transition-all duration-500 scale-105"
-        : "flex aspect-square w-full max-w-[4.5rem] items-center justify-center rounded-2xl bg-white/[0.04] transition-all duration-500 scale-95"
-      : on
-        ? "flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-accent-gold/50 transition-all duration-300 scale-110"
-        : "flex h-11 w-11 items-center justify-center rounded-xl bg-white/[0.04] transition-all duration-300 scale-90";
+      ? "flex aspect-square w-full max-w-[4.5rem] items-center justify-center bg-transparent"
+      : "flex h-11 w-11 items-center justify-center bg-transparent";
 
   const img =
     size === "desktop"
       ? on
-        ? "h-[60%] w-[60%] rounded-lg object-contain brightness-125 contrast-110 transition-all duration-500"
-        : "h-[55%] w-[55%] rounded-lg object-contain opacity-55 brightness-75 grayscale-[35%] transition-all duration-500"
+        ? "h-[85%] w-[85%] object-contain brightness-125 contrast-110 transition-all duration-500 scale-110"
+        : "h-[75%] w-[75%] object-contain opacity-50 brightness-75 grayscale-[40%] transition-all duration-500 scale-95"
       : on
-        ? "h-7 w-7 rounded-md object-contain brightness-125 contrast-110 transition-all duration-300"
-        : "h-6 w-6 rounded-md object-contain opacity-55 brightness-75 grayscale-[35%] transition-all duration-300";
+        ? "h-9 w-9 object-contain brightness-125 contrast-110 transition-all duration-300 scale-110"
+        : "h-8 w-8 object-contain opacity-50 brightness-75 grayscale-[40%] transition-all duration-300 scale-90";
 
   return (
     <div className={shell}>
