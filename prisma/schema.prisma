@@ -357,3 +357,22 @@ model TokenDisplayCache {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+/// Founder buyback: SOL payment first, then vault token payout (no co-signed tx).
+model FounderBuybackPayout {
+  id               String    @id @default(cuid())
+  solTxSignature   String    @unique
+  tokenTxSignature String?
+  discordId        String
+  buyerWallet      String
+  mint             String
+  tokenAmountRaw   String
+  lamports         String
+  percent          Int
+  /// pending processing | paying | completed
+  status           String
+  createdAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  @@index([discordId, status])
+}

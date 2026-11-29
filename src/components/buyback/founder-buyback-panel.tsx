@@ -1,8 +1,12 @@
 "use client";
 
-import { useWallet } from "@solana/wallet-adapter-react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { VersionedTransaction } from "@solana/web3.js";
+import {
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { BuybackTokenRow } from "@/lib/lottery/buyback-data";
@@ -11,6 +15,40 @@ import { solscanTxUrl } from "@/lib/lottery/config";
 import { confirmSignatureViaApi } from "@/lib/lottery/confirm-signature-client";
 
 const PRESETS = [10, 25, 50, 75, 100] as const;
+const BUYBACK_RESUME_KEY = "slotto_founder_buyback_resume";
+
+type BuybackResumeState = {
+  mint: string;
+  buyer: string;
+  quoteToken: string;
+  solTxSignature: string;
+  percent: number;
+};
+
+type Step = "idle" | "sending_sol" | "paying_tokens" | "success";
+
+function loadResume(mint: string, buyer: string): BuybackResumeState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(BUYBACK_RESUME_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BuybackResumeState;
+    if (parsed.mint !== mint || parsed.buyer !== buyer) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveResume(state: BuybackResumeState): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(BUYBACK_RESUME_KEY, JSON.stringify(state));
+}
+
+function clearResume(): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(BUYBACK_RESUME_KEY);
+}
 
 function formatTokens(n: number): string {
   if (!Number.isFinite(n)) return "—";
@@ -41,12 +79,16 @@ export function FounderBuybackPanel({
   currency: "SOL" | "USDC";
   onComplete?: () => void;
 }) {
-  const { publicKey, connected, signTransaction } = useWallet();
+  const { publicKey, connected, sendTransaction } = useWallet();
+  const { connection } = useConnection();
   const { setVisible } = useWalletModal();
   const [percent, setPercent] = useState(100);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<Step>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [signature, setSignature] = useState<string | null>(null);
+  const [solSignature, setSolSignature] = useState<string | null>(null);
+  const [tokenSignature, setTokenSignature] = useState<string | null>(null);
+  const [quoteToken, setQuoteToken] = useState<string | null>(null);
   const [vaultReady, setVaultReady] = useState<boolean | null>(null);
   const [vaultHint, setVaultHint] = useState<string | null>(null);
 
@@ -89,6 +131,19 @@ export function FounderBuybackPanel({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!publicKey) return;
+    const resume = loadResume(row.mint, publicKey.toBase58());
+    if (!resume) return;
+    setPercent(resume.percent);
+    setQuoteToken(resume.quoteToken);
+    setSolSignature(resume.solTxSignature);
+    setStep("paying_tokens");
+    setError(
+      "Your SOL payment is on-chain. Retry token payout below if it did not finish.",
+    );
+  }, [publicKey, row.mint]);
 
   const tokensOut = useMemo(
     () => (row.tokensHeld * percent) / 100,
@@ -136,16 +191,44 @@ export function FounderBuybackPanel({
     row.buybackSol > 0 &&
     vaultReady === true;
 
+  const confirmTokenPayout = useCallback(
+    async (opts: { quoteToken: string; solTxSignature: string }) => {
+      const confirmRes = await fetch("/api/buyback/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quoteToken: opts.quoteToken,
+          solTxSignature: opts.solTxSignature,
+        }),
+      });
+      const confirmed = (await confirmRes.json()) as {
+        ok?: boolean;
+        error?: string;
+        tokenTxSignature?: string;
+        solTxSignature?: string;
+      };
+      if (!confirmRes.ok || !confirmed.tokenTxSignature) {
+        throw new Error(confirmed.error ?? "Token payout failed");
+      }
+      setSolSignature(confirmed.solTxSignature ?? opts.solTxSignature);
+      setTokenSignature(confirmed.tokenTxSignature);
+      clearResume();
+      setStep("success");
+      onComplete?.();
+    },
+    [onComplete],
+  );
+
   const onConfirm = useCallback(async () => {
     setError(null);
-    setSignature(null);
+    setTokenSignature(null);
 
     if (!connected || !publicKey) {
       setVisible(true);
       return;
     }
-    if (!signTransaction) {
-      setError("This wallet cannot sign transactions here.");
+    if (!sendTransaction) {
+      setError("This wallet cannot send transactions here.");
       return;
     }
     if (!canBuy) {
@@ -158,6 +241,10 @@ export function FounderBuybackPanel({
     }
 
     setBusy(true);
+    setStep("sending_sol");
+    let sentSol: string | null = null;
+    let lockedQuote: string | null = null;
+
     try {
       const quoteRes = await fetch("/api/buyback/quote", {
         method: "POST",
@@ -172,79 +259,126 @@ export function FounderBuybackPanel({
         ok?: boolean;
         error?: string;
         quoteToken?: string;
-        quote?: { buybackSol?: number; percent?: number };
+        teamVault?: string;
+        quote?: { lamports?: string };
       };
-      if (!quoteRes.ok || !quoted.quoteToken) {
+      if (!quoteRes.ok || !quoted.quoteToken || !quoted.teamVault || !quoted.quote?.lamports) {
         throw new Error(quoted.error ?? "Could not lock buyback quote");
       }
+      lockedQuote = quoted.quoteToken;
+      setQuoteToken(quoted.quoteToken);
 
-      const buildRes = await fetch("/api/buyback/build", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quoteToken: quoted.quoteToken }),
-      });
-      const built = (await buildRes.json()) as {
-        ok?: boolean;
-        error?: string;
-        transaction?: string;
-      };
-      if (!buildRes.ok || !built.transaction) {
-        throw new Error(built.error ?? "Could not build buyback transaction");
-      }
-
-      const tx = VersionedTransaction.deserialize(
-        Buffer.from(built.transaction, "base64"),
-      );
-      const signed = await signTransaction(tx);
-      const sendRes = await fetch("/api/buyback/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          transaction: Buffer.from(signed.serialize()).toString("base64"),
+      const lamports = BigInt(quoted.quote.lamports);
+      const buyer = publicKey;
+      const vault = new PublicKey(quoted.teamVault);
+      const tx = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: buyer,
+          toPubkey: vault,
+          lamports,
         }),
+      );
+      const { blockhash, lastValidBlockHeight } =
+        await connection.getLatestBlockhash("confirmed");
+      tx.recentBlockhash = blockhash;
+      tx.feePayer = buyer;
+
+      const signature = await sendTransaction(tx, connection, {
+        skipPreflight: false,
+        preflightCommitment: "confirmed",
       });
-      const sent = (await sendRes.json()) as {
-        ok?: boolean;
-        signature?: string;
-        error?: string;
-      };
-      if (!sendRes.ok || !sent.signature) {
-        throw new Error(sent.error ?? "Broadcast failed");
-      }
-      setSignature(sent.signature);
-      const conf = await confirmSignatureViaApi(sent.signature);
+      sentSol = signature;
+      setSolSignature(signature);
+      setStep("paying_tokens");
+      saveResume({
+        mint: row.mint,
+        buyer: publicKey.toBase58(),
+        quoteToken: quoted.quoteToken,
+        solTxSignature: signature,
+        percent,
+      });
+
+      await connection.confirmTransaction(
+        { signature, blockhash, lastValidBlockHeight },
+        "confirmed",
+      );
+      const conf = await confirmSignatureViaApi(signature);
       if (!conf.confirmed) {
-        throw new Error(conf.error ?? "Confirmation timed out — check Solscan");
+        // Still try server confirm — payment may already be visible via RPC.
+        console.warn("[buyback] client confirm soft-fail", conf.error);
       }
-      onComplete?.();
+
+      await confirmTokenPayout({
+        quoteToken: quoted.quoteToken,
+        solTxSignature: signature,
+      });
     } catch (e) {
+      const resumeSig = sentSol ?? solSignature;
+      const resumeQuote = lockedQuote ?? quoteToken;
+      if (resumeSig && resumeQuote && publicKey) {
+        setStep("paying_tokens");
+        setSolSignature(resumeSig);
+        setQuoteToken(resumeQuote);
+        saveResume({
+          mint: row.mint,
+          buyer: publicKey.toBase58(),
+          quoteToken: resumeQuote,
+          solTxSignature: resumeSig,
+          percent,
+        });
+      } else {
+        setStep("idle");
+      }
       setError(e instanceof Error ? e.message : "Buyback failed");
     } finally {
       setBusy(false);
     }
   }, [
     canBuy,
+    confirmTokenPayout,
     connected,
-    onComplete,
+    connection,
     percent,
     publicKey,
+    quoteToken,
     row.mint,
+    sendTransaction,
     setVisible,
-    signTransaction,
+    solSignature,
     vaultReady,
   ]);
 
+  const onRetryPayout = useCallback(async () => {
+    if (!solSignature || !quoteToken) return;
+    setBusy(true);
+    setError(null);
+    setStep("paying_tokens");
+    try {
+      await confirmTokenPayout({
+        quoteToken,
+        solTxSignature: solSignature,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Token payout failed");
+      setStep("paying_tokens");
+    } finally {
+      setBusy(false);
+    }
+  }, [confirmTokenPayout, quoteToken, solSignature]);
+
   const buttonLabel = !connected
     ? "Connect wallet to buy back"
-    : busy
-      ? "Confirming…"
-      : vaultReady === false
-        ? "Vault signer not configured"
-        : vaultReady === null
-          ? "Checking vault…"
-          : !canBuy
-            ? "Nothing available to buy back"
-            : `Confirm ${percent}% buyback`;
+    : busy && step === "sending_sol"
+      ? "Sending SOL…"
+      : busy && step === "paying_tokens"
+        ? "Sending tokens…"
+        : vaultReady === false
+          ? "Vault signer not configured"
+          : vaultReady === null
+            ? "Checking vault…"
+            : !canBuy
+              ? "Nothing available to buy back"
+              : `Pay ${formatSol(paySol)} · receive tokens`;
 
   return (
     <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-accent-cyan/30 bg-accent-cyan/5 p-3 sm:p-4">
@@ -267,7 +401,7 @@ export function FounderBuybackPanel({
           <button
             key={p}
             type="button"
-            disabled={busy}
+            disabled={busy || step === "paying_tokens" || step === "success"}
             onClick={() => setPercent(p)}
             className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
               percent === p
@@ -288,7 +422,7 @@ export function FounderBuybackPanel({
           max={100}
           step={1}
           value={percent}
-          disabled={busy}
+          disabled={busy || step === "paying_tokens" || step === "success"}
           onChange={(e) => setPercent(Number(e.target.value))}
           className="w-full accent-cyan-400"
         />
@@ -332,11 +466,24 @@ export function FounderBuybackPanel({
       {error ? (
         <p className="mt-3 break-words text-xs text-red-300">{error}</p>
       ) : null}
-      {signature ? (
-        <p className="mt-3 text-xs text-accent-cyan">
-          Buyback submitted.{" "}
+      {solSignature ? (
+        <p className="mt-3 break-words text-xs text-muted">
+          SOL payment:{" "}
           <a
-            href={solscanTxUrl(signature)}
+            href={solscanTxUrl(solSignature)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-cyan underline"
+          >
+            View on Solscan
+          </a>
+        </p>
+      ) : null}
+      {tokenSignature ? (
+        <p className="mt-3 break-words text-xs text-accent-cyan">
+          Tokens sent.{" "}
+          <a
+            href={solscanTxUrl(tokenSignature)}
             target="_blank"
             rel="noopener noreferrer"
             className="underline"
@@ -346,17 +493,29 @@ export function FounderBuybackPanel({
         </p>
       ) : null}
 
-      <button
-        type="button"
-        disabled={busy || (connected && !canBuy)}
-        onClick={() => void onConfirm()}
-        className="mt-4 w-full rounded-xl border border-accent-cyan/40 bg-accent-cyan/15 px-4 py-3 text-sm font-semibold text-accent-cyan transition hover:bg-accent-cyan/25 disabled:cursor-not-allowed disabled:border-border disabled:bg-bg-elevated/80 disabled:text-muted"
-      >
-        {buttonLabel}
-      </button>
+      {step === "paying_tokens" && solSignature && quoteToken ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void onRetryPayout()}
+          className="mt-4 w-full rounded-xl border border-accent-cyan/40 bg-accent-cyan/15 px-4 py-3 text-sm font-semibold text-accent-cyan transition hover:bg-accent-cyan/25 disabled:cursor-not-allowed disabled:border-border disabled:bg-bg-elevated/80 disabled:text-muted"
+        >
+          {busy ? "Sending tokens…" : "Retry token payout"}
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy || (connected && !canBuy) || step === "success"}
+          onClick={() => void onConfirm()}
+          className="mt-4 w-full rounded-xl border border-accent-cyan/40 bg-accent-cyan/15 px-4 py-3 text-sm font-semibold text-accent-cyan transition hover:bg-accent-cyan/25 disabled:cursor-not-allowed disabled:border-border disabled:bg-bg-elevated/80 disabled:text-muted"
+        >
+          {step === "success" ? "Buyback complete" : buttonLabel}
+        </button>
+      )}
       <p className="mt-2 text-[11px] leading-relaxed text-muted">
-        Quote locks for two minutes at current buyback pricing. SOL pays from
-        your connected wallet; tokens return to the same wallet.
+        You send SOL first in a normal wallet transfer. After it confirms, Slotto
+        sends {row.symbol} from the team vault to the same wallet — no co-signed
+        transaction.
       </p>
     </div>
   );

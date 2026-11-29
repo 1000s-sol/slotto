@@ -4,6 +4,8 @@ import { BUYBACK_RATE } from "./buyback-rate";
 import { fetchBuybackSnapshot, type BuybackTokenRow } from "./buyback-data";
 
 export const BUYBACK_QUOTE_TTL_MS = 120_000;
+/** After SOL is sent, honor the locked quote a bit longer for confirm retries. */
+export const BUYBACK_QUOTE_CONFIRM_GRACE_MS = 30 * 60_000;
 
 export type BuybackQuotePayload = {
   mint: string;
@@ -52,6 +54,7 @@ export function signBuybackQuote(payload: BuybackQuotePayload): string {
 
 export function parseBuybackQuote(
   token: string | undefined,
+  opts?: { allowExpiredGrace?: boolean },
 ): BuybackQuotePayload | null {
   if (!token) return null;
   const dot = token.lastIndexOf(".");
@@ -67,7 +70,11 @@ export function parseBuybackQuote(
     if (!json.mint || !json.buyer || !json.tokenAmountRaw || !json.lamports) {
       return null;
     }
-    if (!Number.isFinite(json.exp) || Date.now() > json.exp) return null;
+    if (!Number.isFinite(json.exp)) return null;
+    const deadline = opts?.allowExpiredGrace
+      ? json.exp + BUYBACK_QUOTE_CONFIRM_GRACE_MS
+      : json.exp;
+    if (Date.now() > deadline) return null;
     return json;
   } catch {
     return null;

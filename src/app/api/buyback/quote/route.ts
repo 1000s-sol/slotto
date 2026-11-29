@@ -9,6 +9,7 @@ import {
   buildFounderBuybackQuote,
   clampBuybackPercent,
 } from "@/lib/lottery/buyback-quote";
+import { LOTTERY_TEAM_VAULT } from "@/lib/lottery/recipients";
 import { isTeamVaultSignerConfigured } from "@/lib/lottery/team-vault-wallet";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
       ok: true,
       quoteToken: result.token,
       quote: result.quote,
+      teamVault: LOTTERY_TEAM_VAULT,
       symbol: result.row.symbol,
       name: result.row.name,
     });
