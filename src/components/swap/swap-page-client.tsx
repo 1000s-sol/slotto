@@ -400,7 +400,7 @@ export function SwapPageClient() {
       <header className="mb-6 flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent-gold">
-            Slotto Swap
+            Token swap with enforced project royalties
           </p>
           <h1 className="mt-2 text-3xl text-foreground sm:text-4xl">
             Swap &amp; support projects
