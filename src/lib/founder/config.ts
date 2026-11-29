@@ -13,6 +13,10 @@ export const FOUNDER_GLOBAL_DISCORD_IDS = new Set<string>([
  */
 export const FOUNDER_DISCORD_BY_PROJECT_SLUG: Readonly<Record<string, string>> =
   {
+    "ugly-ape-squad": "818256918769958912", // Ugly Ape Squad founder
+    "the-rejects": "723728290002763798", // The Rejects founder
+    "mnk3y-labs": "890995564949434468", // Mnk3ys founder
+    lunarverse: "1194079661794263090", // Lunarverse founder
     "omerta-empire-city": "308756045835272192", // Mike (Omerta Empire City)
   };
 
