@@ -75,6 +75,17 @@ export async function loadFounderSession(): Promise<FounderSession> {
         if (founderId !== discordId) continue;
         managedSlugs.push(slug);
       }
+      // Buyback tokens often aren't on the swap list — resolve mints from Project rows.
+      if (managedSlugs.length > 0) {
+        const projects = await prisma.project.findMany({
+          where: { slug: { in: managedSlugs } },
+          select: { tokenMint: true },
+        });
+        for (const p of projects) {
+          const mint = p.tokenMint?.trim();
+          if (mint && !managedMints.includes(mint)) managedMints.push(mint);
+        }
+      }
       for (const t of SWAP_PROJECT_TOKENS) {
         if (
           canManageMintAsFounder({
@@ -82,7 +93,7 @@ export async function loadFounderSession(): Promise<FounderSession> {
             mint: t.mint,
           })
         ) {
-          managedMints.push(t.mint);
+          if (!managedMints.includes(t.mint)) managedMints.push(t.mint);
         }
       }
     }
@@ -121,6 +132,10 @@ export function founderCanManageMint(
 ): boolean {
   if (!session.discordId) return false;
   if (session.isGlobalFounder) return true;
+  const m = mint?.trim();
+  if (m && session.managedMints.includes(m)) return true;
+  const slug = projectSlug?.trim();
+  if (slug && session.managedSlugs.includes(slug)) return true;
   return canManageMintAsFounder({
     discordId: session.discordId,
     mint,

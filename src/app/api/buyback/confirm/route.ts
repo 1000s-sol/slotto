@@ -7,6 +7,7 @@ import {
 import { confirmFounderBuyback } from "@/lib/lottery/confirm-founder-buyback";
 import { parseBuybackQuote } from "@/lib/lottery/buyback-quote";
 import { lotteryRpcErrorText } from "@/lib/lottery/user-facing-error";
+import { prisma } from "@/lib/prisma";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +51,11 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!founderCanManageMint(session, quote.mint)) {
+  const project = await prisma.project.findFirst({
+    where: { tokenMint: quote.mint },
+    select: { slug: true },
+  });
+  if (!founderCanManageMint(session, quote.mint, project?.slug)) {
     return NextResponse.json(
       { error: "Not authorized for this project" },
       { status: 403 },

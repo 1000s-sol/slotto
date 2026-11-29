@@ -205,9 +205,10 @@ export function WalletConnectButton({
 
   const label = useMemo(() => {
     if (connecting) return "Connecting…";
-    if (connected && address) return shortenAddress(address);
+    // Prefer Discord/X even when a wallet is connected (mobile often connects wallet first).
     if (social?.discord) return social.discord.username;
     if (social?.x) return `@${social.x.username}`;
+    if (connected && address) return shortenAddress(address);
     return "Connect wallet";
   }, [address, connected, connecting, social]);
 
@@ -340,7 +341,13 @@ export function WalletConnectButton({
         }
       >
         {face ? <AccountAvatar profile={face} /> : null}
-        <span className={`truncate text-sm font-semibold ${connected ? "font-mono" : ""}`}>{label}</span>
+        <span
+          className={`truncate text-sm font-semibold ${
+            connected && !face ? "font-mono" : ""
+          }`}
+        >
+          {label}
+        </span>
         {needsWalletLink ? (
           <span
             className="h-2 w-2 shrink-0 rounded-full bg-accent-gold"

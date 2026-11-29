@@ -11,6 +11,7 @@ import {
 } from "@/lib/lottery/buyback-quote";
 import { LOTTERY_TEAM_VAULT } from "@/lib/lottery/recipients";
 import { isTeamVaultSignerConfigured } from "@/lib/lottery/team-vault-wallet";
+import { prisma } from "@/lib/prisma";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +77,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid buyer wallet" }, { status: 400 });
   }
 
-  if (!founderCanManageMint(session, mint)) {
+  // Resolve slug from Project.tokenMint so non-swap tokens (e.g. UAS) authorize.
+  const project = await prisma.project.findFirst({
+    where: { tokenMint: mint },
+    select: { slug: true },
+  });
+  if (!founderCanManageMint(session, mint, project?.slug)) {
     return NextResponse.json(
       { error: "Not authorized for this project" },
       { status: 403 },
