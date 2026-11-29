@@ -495,7 +495,11 @@ export function BuybackPageClient() {
                     {isFounder && expanded ? (
                       <tr className="border-b border-border/50">
                         <td colSpan={6} className="px-4 py-4">
-                          <FounderBuybackPanel row={row} currency={currency} />
+                          <FounderBuybackPanel
+                            row={row}
+                            currency={currency}
+                            onComplete={() => void load()}
+                          />
                         </td>
                       </tr>
                     ) : null}
