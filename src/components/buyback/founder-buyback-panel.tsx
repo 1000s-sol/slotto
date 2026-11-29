@@ -33,8 +33,9 @@ async function fetchServerBlockhash(): Promise<{
   };
 }
 
-async function broadcastSignedTransaction(raw: Uint8Array): Promise<string> {
-  const res = await fetch("/api/lottery/send-transaction", {
+async function broadcastSignedSolPayment(raw: Uint8Array): Promise<string> {
+  // Dedicated buyback relay — lottery send-transaction rejects System Program.
+  const res = await fetch("/api/buyback/send-sol", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -43,7 +44,7 @@ async function broadcastSignedTransaction(raw: Uint8Array): Promise<string> {
   });
   const json = (await res.json()) as { signature?: string; error?: string };
   if (!res.ok || !json.signature) {
-    throw new Error(json.error ?? "Could not broadcast transaction");
+    throw new Error(json.error ?? "Could not broadcast SOL payment");
   }
   return json.signature;
 }
@@ -317,7 +318,7 @@ export function FounderBuybackPanel({
       tx.feePayer = buyer;
 
       const signed = await signTransaction(tx);
-      const signature = await broadcastSignedTransaction(signed.serialize());
+      const signature = await broadcastSignedSolPayment(signed.serialize());
       sentSol = signature;
       setSolSignature(signature);
       setStep("paying_tokens");
