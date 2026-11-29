@@ -332,13 +332,14 @@ export function FounderBuybackPanel({
           symbol?: string;
         };
       };
-      if (!quoteRes.ok || !quoted.quoteToken || !quoted.teamVault || !quoted.quote?.lamports) {
+      const q = quoted.quote;
+      const lamportsStr = q?.lamports;
+      if (!quoteRes.ok || !quoted.quoteToken || !quoted.teamVault || !q || !lamportsStr) {
         throw new Error(quoted.error ?? "Could not lock buyback quote");
       }
       lockedQuote = quoted.quoteToken;
       setQuoteToken(quoted.quoteToken);
 
-      const q = quoted.quote;
       const tokenRaw = BigInt(q.tokenAmountRaw ?? "0");
       const decimals = q.decimals ?? row.decimals;
       const tokenUi =
@@ -351,7 +352,7 @@ export function FounderBuybackPanel({
           ? (saveSol * paySolLocked) / paySol
           : saveSol;
 
-      const lamports = BigInt(q.lamports);
+      const lamports = BigInt(lamportsStr);
       const buyer = publicKey;
       const vault = new PublicKey(quoted.teamVault);
       const tx = new Transaction().add(
