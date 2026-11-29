@@ -1,6 +1,6 @@
 "use client";
 
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import {
   PublicKey,
@@ -13,6 +13,40 @@ import type { BuybackTokenRow } from "@/lib/lottery/buyback-data";
 import { BUYBACK_PERCENT } from "@/lib/lottery/buyback-rate";
 import { solscanTxUrl } from "@/lib/lottery/config";
 import { confirmSignatureViaApi } from "@/lib/lottery/confirm-signature-client";
+
+async function fetchServerBlockhash(): Promise<{
+  blockhash: string;
+  lastValidBlockHeight: number;
+}> {
+  const res = await fetch("/api/lottery/blockhash", { cache: "no-store" });
+  const json = (await res.json()) as {
+    blockhash?: string;
+    lastValidBlockHeight?: number;
+    error?: string;
+  };
+  if (!res.ok || !json.blockhash || json.lastValidBlockHeight == null) {
+    throw new Error(json.error ?? "Could not fetch blockhash");
+  }
+  return {
+    blockhash: json.blockhash,
+    lastValidBlockHeight: json.lastValidBlockHeight,
+  };
+}
+
+async function broadcastSignedTransaction(raw: Uint8Array): Promise<string> {
+  const res = await fetch("/api/lottery/send-transaction", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      transaction: Buffer.from(raw).toString("base64"),
+    }),
+  });
+  const json = (await res.json()) as { signature?: string; error?: string };
+  if (!res.ok || !json.signature) {
+    throw new Error(json.error ?? "Could not broadcast transaction");
+  }
+  return json.signature;
+}
 
 const PRESETS = [10, 25, 50, 75, 100] as const;
 const BUYBACK_RESUME_KEY = "slotto_founder_buyback_resume";
@@ -79,8 +113,7 @@ export function FounderBuybackPanel({
   currency: "SOL" | "USDC";
   onComplete?: () => void;
 }) {
-  const { publicKey, connected, sendTransaction } = useWallet();
-  const { connection } = useConnection();
+  const { publicKey, connected, signTransaction } = useWallet();
   const { setVisible } = useWalletModal();
   const [percent, setPercent] = useState(100);
   const [busy, setBusy] = useState(false);
@@ -227,8 +260,8 @@ export function FounderBuybackPanel({
       setVisible(true);
       return;
     }
-    if (!sendTransaction) {
-      setError("This wallet cannot send transactions here.");
+    if (!signTransaction) {
+      setError("This wallet cannot sign transactions here.");
       return;
     }
     if (!canBuy) {
@@ -278,15 +311,13 @@ export function FounderBuybackPanel({
           lamports,
         }),
       );
-      const { blockhash, lastValidBlockHeight } =
-        await connection.getLatestBlockhash("confirmed");
+      // Browser public RPC 403s — same server blockhash/broadcast path as lottery buys.
+      const { blockhash } = await fetchServerBlockhash();
       tx.recentBlockhash = blockhash;
       tx.feePayer = buyer;
 
-      const signature = await sendTransaction(tx, connection, {
-        skipPreflight: false,
-        preflightCommitment: "confirmed",
-      });
+      const signed = await signTransaction(tx);
+      const signature = await broadcastSignedTransaction(signed.serialize());
       sentSol = signature;
       setSolSignature(signature);
       setStep("paying_tokens");
@@ -298,14 +329,9 @@ export function FounderBuybackPanel({
         percent,
       });
 
-      await connection.confirmTransaction(
-        { signature, blockhash, lastValidBlockHeight },
-        "confirmed",
-      );
       const conf = await confirmSignatureViaApi(signature);
       if (!conf.confirmed) {
-        // Still try server confirm — payment may already be visible via RPC.
-        console.warn("[buyback] client confirm soft-fail", conf.error);
+        console.warn("[buyback] confirm soft-fail", conf.error);
       }
 
       await confirmTokenPayout({
@@ -337,13 +363,12 @@ export function FounderBuybackPanel({
     canBuy,
     confirmTokenPayout,
     connected,
-    connection,
     percent,
     publicKey,
     quoteToken,
     row.mint,
-    sendTransaction,
     setVisible,
+    signTransaction,
     solSignature,
     vaultReady,
   ]);
