@@ -9,6 +9,7 @@ import {
   projectSlugForFounderMint,
 } from "@/lib/founder/config";
 import { prisma } from "@/lib/prisma";
+import { normalizeXHandle } from "@/lib/social-profile-url";
 import {
   resolveTokenDisplays,
   type ProjectDisplayHints,
@@ -49,6 +50,8 @@ export type BuybackTokenRow = {
   projectSlug: string | null;
   /** Project has a Discord founder ID configured in founder allowlist. */
   founderVerified: boolean;
+  /** Project X handle (no @) when known. */
+  projectXHandle: string | null;
   totalTicketsSold: number;
   tokensHeld: number;
   tokensHeldRaw: string;
@@ -222,6 +225,7 @@ export async function fetchBuybackSnapshot(): Promise<BuybackSnapshot> {
         tokenName: true,
         tokenImageUrl: true,
         tokenLiquid: true,
+        twitterUrl: true,
       },
     }),
     fetchVaultBalancesByMint(teamVault),
@@ -306,6 +310,7 @@ export async function fetchBuybackSnapshot(): Promise<BuybackSnapshot> {
         projectSlug,
         mint,
       }),
+      projectXHandle: normalizeXHandle(project?.twitterUrl ?? "") || null,
       totalTicketsSold: agg.totalTicketsSold,
       tokensHeld,
       tokensHeldRaw: bal.totalAmount,

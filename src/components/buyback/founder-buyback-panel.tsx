@@ -9,6 +9,10 @@ import {
 } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import {
+  BuybackSuccessShare,
+  type BuybackShareDetails,
+} from "@/components/buyback/buyback-success-share";
 import type { BuybackTokenRow } from "@/lib/lottery/buyback-data";
 import { BUYBACK_PERCENT } from "@/lib/lottery/buyback-rate";
 import { solscanTxUrl } from "@/lib/lottery/config";
@@ -125,6 +129,10 @@ export function FounderBuybackPanel({
   const [quoteToken, setQuoteToken] = useState<string | null>(null);
   const [vaultReady, setVaultReady] = useState<boolean | null>(null);
   const [vaultHint, setVaultHint] = useState<string | null>(null);
+  const [shareDetails, setShareDetails] = useState<BuybackShareDetails | null>(
+    null,
+  );
+  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -226,7 +234,14 @@ export function FounderBuybackPanel({
     vaultReady === true;
 
   const confirmTokenPayout = useCallback(
-    async (opts: { quoteToken: string; solTxSignature: string }) => {
+    async (opts: {
+      quoteToken: string;
+      solTxSignature: string;
+      share?: Omit<
+        BuybackShareDetails,
+        "solTxSignature" | "tokenTxSignature"
+      >;
+    }) => {
       const confirmRes = await fetch("/api/buyback/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -240,14 +255,28 @@ export function FounderBuybackPanel({
         error?: string;
         tokenTxSignature?: string;
         solTxSignature?: string;
+        buybackSol?: number;
+        percent?: number;
       };
       if (!confirmRes.ok || !confirmed.tokenTxSignature) {
         throw new Error(confirmed.error ?? "Token payout failed");
       }
-      setSolSignature(confirmed.solTxSignature ?? opts.solTxSignature);
+      const solSig = confirmed.solTxSignature ?? opts.solTxSignature;
+      setSolSignature(solSig);
       setTokenSignature(confirmed.tokenTxSignature);
       clearResume();
       setStep("success");
+      if (opts.share) {
+        const details: BuybackShareDetails = {
+          ...opts.share,
+          paySol: confirmed.buybackSol ?? opts.share.paySol,
+          percent: confirmed.percent ?? opts.share.percent,
+          solTxSignature: solSig,
+          tokenTxSignature: confirmed.tokenTxSignature,
+        };
+        setShareDetails(details);
+        setShareOpen(true);
+      }
       onComplete?.();
     },
     [onComplete],
@@ -294,7 +323,14 @@ export function FounderBuybackPanel({
         error?: string;
         quoteToken?: string;
         teamVault?: string;
-        quote?: { lamports?: string };
+        quote?: {
+          lamports?: string;
+          tokenAmountRaw?: string;
+          decimals?: number;
+          buybackSol?: number;
+          percent?: number;
+          symbol?: string;
+        };
       };
       if (!quoteRes.ok || !quoted.quoteToken || !quoted.teamVault || !quoted.quote?.lamports) {
         throw new Error(quoted.error ?? "Could not lock buyback quote");
@@ -302,7 +338,20 @@ export function FounderBuybackPanel({
       lockedQuote = quoted.quoteToken;
       setQuoteToken(quoted.quoteToken);
 
-      const lamports = BigInt(quoted.quote.lamports);
+      const q = quoted.quote;
+      const tokenRaw = BigInt(q.tokenAmountRaw ?? "0");
+      const decimals = q.decimals ?? row.decimals;
+      const tokenUi =
+        decimals <= 0
+          ? Number(tokenRaw)
+          : Number(tokenRaw) / 10 ** decimals;
+      const paySolLocked = q.buybackSol ?? paySol ?? 0;
+      const saveSolLocked =
+        saveSol != null && paySol != null && paySol > 0
+          ? (saveSol * paySolLocked) / paySol
+          : saveSol;
+
+      const lamports = BigInt(q.lamports);
       const buyer = publicKey;
       const vault = new PublicKey(quoted.teamVault);
       const tx = new Transaction().add(
@@ -338,6 +387,16 @@ export function FounderBuybackPanel({
       await confirmTokenPayout({
         quoteToken: quoted.quoteToken,
         solTxSignature: signature,
+        share: {
+          symbol: q.symbol ?? row.symbol,
+          name: row.name,
+          imageUrl: row.imageUrl,
+          percent: q.percent ?? percent,
+          tokenAmount: tokenUi,
+          paySol: paySolLocked,
+          saveSol: saveSolLocked,
+          projectXHandle: row.projectXHandle,
+        },
       });
     } catch (e) {
       const resumeSig = sentSol ?? solSignature;
@@ -364,10 +423,17 @@ export function FounderBuybackPanel({
     canBuy,
     confirmTokenPayout,
     connected,
+    paySol,
     percent,
     publicKey,
     quoteToken,
+    row.decimals,
+    row.imageUrl,
     row.mint,
+    row.name,
+    row.projectXHandle,
+    row.symbol,
+    saveSol,
     setVisible,
     signTransaction,
     solSignature,
@@ -383,6 +449,16 @@ export function FounderBuybackPanel({
       await confirmTokenPayout({
         quoteToken,
         solTxSignature: solSignature,
+        share: {
+          symbol: row.symbol,
+          name: row.name,
+          imageUrl: row.imageUrl,
+          percent,
+          tokenAmount: tokensOut,
+          paySol: paySol ?? 0,
+          saveSol,
+          projectXHandle: row.projectXHandle,
+        },
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Token payout failed");
@@ -390,7 +466,19 @@ export function FounderBuybackPanel({
     } finally {
       setBusy(false);
     }
-  }, [confirmTokenPayout, quoteToken, solSignature]);
+  }, [
+    confirmTokenPayout,
+    paySol,
+    percent,
+    quoteToken,
+    row.imageUrl,
+    row.name,
+    row.projectXHandle,
+    row.symbol,
+    saveSol,
+    solSignature,
+    tokensOut,
+  ]);
 
   const buttonLabel = !connected
     ? "Connect wallet to buy back"
@@ -528,14 +616,24 @@ export function FounderBuybackPanel({
         >
           {busy ? "Sending tokens…" : "Retry token payout"}
         </button>
+      ) : step === "success" ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (shareDetails) setShareOpen(true);
+          }}
+          className="mt-4 w-full rounded-xl border border-accent-cyan/40 bg-accent-cyan/15 px-4 py-3 text-sm font-semibold text-accent-cyan transition hover:bg-accent-cyan/25"
+        >
+          {shareDetails ? "Share on X" : "Buyback complete"}
+        </button>
       ) : (
         <button
           type="button"
-          disabled={busy || (connected && !canBuy) || step === "success"}
+          disabled={busy || (connected && !canBuy)}
           onClick={() => void onConfirm()}
           className="mt-4 w-full rounded-xl border border-accent-cyan/40 bg-accent-cyan/15 px-4 py-3 text-sm font-semibold text-accent-cyan transition hover:bg-accent-cyan/25 disabled:cursor-not-allowed disabled:border-border disabled:bg-bg-elevated/80 disabled:text-muted"
         >
-          {step === "success" ? "Buyback complete" : buttonLabel}
+          {buttonLabel}
         </button>
       )}
       <p className="mt-2 text-[11px] leading-relaxed text-muted">
@@ -543,6 +641,12 @@ export function FounderBuybackPanel({
         sends {row.symbol} from the team vault to the same wallet — no co-signed
         transaction.
       </p>
+
+      <BuybackSuccessShare
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        details={shareDetails}
+      />
     </div>
   );
 }
