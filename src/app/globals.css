@@ -95,6 +95,24 @@ img[src^="/dex-logos/"] {
   animation-play-state: paused;
 }
 
+/* /swap DEX logo strip — mobile continuous marquee (duplicated track → -50%). */
+@keyframes swap-dex-ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.swap-dex-ticker-track {
+  display: flex;
+  width: max-content;
+  align-items: flex-start;
+  animation: swap-dex-ticker var(--swap-dex-ticker-duration, 28s) linear infinite;
+  will-change: transform;
+}
+
 /* Ticker: neutral system stack (site body uses Michroma) */
 .ticker-font {
   font-family:
