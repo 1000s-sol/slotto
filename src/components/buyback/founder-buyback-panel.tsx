@@ -48,6 +48,7 @@ export function FounderBuybackPanel({
   const [error, setError] = useState<string | null>(null);
   const [signature, setSignature] = useState<string | null>(null);
   const [vaultReady, setVaultReady] = useState<boolean | null>(null);
+  const [vaultHint, setVaultHint] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,12 +57,32 @@ export function FounderBuybackPanel({
         const res = await fetch("/api/buyback/status", { cache: "no-store" });
         const json = (await res.json()) as {
           vaultSignerConfigured?: boolean;
+          reason?: string;
+          expectedVault?: string;
+          loadedPubkey?: string;
         };
-        if (!cancelled) {
-          setVaultReady(!!json.vaultSignerConfigured);
+        if (cancelled) return;
+        setVaultReady(!!json.vaultSignerConfigured);
+        if (json.vaultSignerConfigured) {
+          setVaultHint(null);
+        } else if (json.reason === "pubkey_mismatch") {
+          setVaultHint(
+            `Vault key pubkey mismatch (got ${json.loadedPubkey ?? "?"}, need ${json.expectedVault ?? "team vault"})`,
+          );
+        } else if (json.reason === "parse_failed") {
+          setVaultHint(
+            "LOTTERY_TEAM_VAULT_SECRET_KEY is set but could not be parsed (use JSON byte array or base58)",
+          );
+        } else if (json.reason === "missing") {
+          setVaultHint("LOTTERY_TEAM_VAULT_SECRET_KEY is not set on this deploy");
+        } else {
+          setVaultHint(null);
         }
       } catch {
-        if (!cancelled) setVaultReady(false);
+        if (!cancelled) {
+          setVaultReady(false);
+          setVaultHint(null);
+        }
       }
     })();
     return () => {
@@ -305,6 +326,9 @@ export function FounderBuybackPanel({
         </div>
       </dl>
 
+      {vaultHint && !error ? (
+        <p className="mt-3 text-xs text-amber-200">{vaultHint}</p>
+      ) : null}
       {error ? (
         <p className="mt-3 text-xs text-red-300">{error}</p>
       ) : null}
