@@ -1,7 +1,17 @@
 import type { SwapToken } from "./config";
 import { royaltyBaseUnits } from "./config";
 
-const JUPITER_SWAP_API = "https://api.jup.ag/swap/v1";
+/** Swap V2 meta-aggregator (Metis + JupiterZ + Dflow + OKX). */
+const JUPITER_V2_BASES = [
+  "https://api.jup.ag/swap/v2",
+  "https://lite-api.jup.ag/swap/v2",
+] as const;
+
+/** Legacy Metis v1 — kept as a last-resort fallback. */
+const JUPITER_METIS_V1_BASES = [
+  "https://api.jup.ag/swap/v1",
+  "https://lite-api.jup.ag/swap/v1",
+] as const;
 
 export type JupiterQuoteResponse = {
   inputMint: string;
@@ -25,6 +35,9 @@ export type JupiterQuoteResponse = {
   }>;
 };
 
+/** How the executable swap should be assembled. */
+export type SwapRouter = "metis" | "ultra";
+
 export type SwapFeePlan = {
   /** Amount sent into Jupiter (after EMPIRE sell-side royalty). */
   jupiterInAmount: string;
@@ -42,29 +55,215 @@ export type SwapFeePlan = {
   routeLabels: string[];
   priceImpactPct: string;
   quote: JupiterQuoteResponse;
+  /** Which Jupiter path produced this plan. */
+  router: SwapRouter;
 };
+
+function jupiterHeaders(): HeadersInit {
+  const key =
+    process.env.JUPITER_API_KEY?.trim() ||
+    process.env.JUPITER_ULTRA_API_KEY?.trim() ||
+    "";
+  return key ? { "x-api-key": key } : {};
+}
+
+function isUnroutable(status: number, body: string): boolean {
+  if (status === 404 || status === 422) return true;
+  const lower = body.toLowerCase();
+  return (
+    lower.includes("token_not_tradable") ||
+    lower.includes("not tradable") ||
+    lower.includes("no_routes_found") ||
+    lower.includes("could_not_find_any_route") ||
+    lower.includes("no routes") ||
+    lower.includes("could not find")
+  );
+}
+
+type V2OrderResponse = {
+  inputMint?: string;
+  outputMint?: string;
+  inAmount?: string;
+  outAmount?: string;
+  otherAmountThreshold?: string;
+  swapMode?: string;
+  slippageBps?: number;
+  priceImpactPct?: string | number;
+  routePlan?: JupiterQuoteResponse["routePlan"];
+  transaction?: string | null;
+  requestId?: string;
+  router?: string;
+  error?: string;
+  errorCode?: string | number;
+  message?: string;
+};
+
+function orderToQuote(order: V2OrderResponse): JupiterQuoteResponse {
+  const impact =
+    order.priceImpactPct == null ? "0" : String(order.priceImpactPct);
+  return {
+    inputMint: order.inputMint ?? "",
+    inAmount: order.inAmount!,
+    outputMint: order.outputMint ?? "",
+    outAmount: order.outAmount!,
+    otherAmountThreshold: order.otherAmountThreshold ?? order.outAmount!,
+    swapMode: order.swapMode ?? "ExactIn",
+    slippageBps: order.slippageBps ?? 100,
+    priceImpactPct: impact,
+    routePlan: order.routePlan ?? [],
+  };
+}
+
+/**
+ * V2 `/order` without taker — quote only. Covers Metis + OKX + Dflow + JupiterZ.
+ * Prefer this over Metis v1; thin / new pools often only route here.
+ */
+async function fetchV2Order(opts: {
+  inputMint: string;
+  outputMint: string;
+  amount: bigint;
+  slippageBps?: number;
+  taker?: string;
+}): Promise<V2OrderResponse> {
+  const params = new URLSearchParams({
+    inputMint: opts.inputMint,
+    outputMint: opts.outputMint,
+    amount: opts.amount.toString(),
+  });
+  if (opts.taker) params.set("taker", opts.taker);
+  if (opts.slippageBps != null) {
+    params.set("slippageBps", String(opts.slippageBps));
+  }
+
+  let lastError = "Jupiter quote unavailable";
+  for (const base of JUPITER_V2_BASES) {
+    try {
+      const res = await fetch(`${base}/order?${params}`, {
+        cache: "no-store",
+        headers: jupiterHeaders(),
+      });
+      const text = await res.text().catch(() => "");
+      let json: V2OrderResponse = {};
+      try {
+        json = JSON.parse(text) as V2OrderResponse;
+      } catch {
+        /* keep empty */
+      }
+      if (!res.ok) {
+        lastError = `Jupiter quote failed (${res.status}): ${text.slice(0, 180)}`;
+        if (isUnroutable(res.status, text)) continue;
+        continue;
+      }
+      if (json.error || json.errorCode) {
+        lastError =
+          json.error ||
+          json.message ||
+          String(json.errorCode) ||
+          "Jupiter quote unavailable";
+        continue;
+      }
+      if (!json.outAmount || !json.inAmount) {
+        lastError = "Jupiter quote returned no amounts";
+        continue;
+      }
+      return json;
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : "Jupiter quote request failed";
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function fetchMetisV1Quote(opts: {
+  inputMint: string;
+  outputMint: string;
+  amount: bigint;
+  slippageBps?: number;
+}): Promise<JupiterQuoteResponse> {
+  const params = new URLSearchParams({
+    inputMint: opts.inputMint,
+    outputMint: opts.outputMint,
+    amount: opts.amount.toString(),
+    slippageBps: String(opts.slippageBps ?? 100),
+    restrictIntermediateTokens: "false",
+  });
+
+  let lastError = "Jupiter Metis quote unavailable";
+  for (const base of JUPITER_METIS_V1_BASES) {
+    try {
+      const res = await fetch(`${base}/quote?${params}`, {
+        cache: "no-store",
+        headers: jupiterHeaders(),
+      });
+      const text = await res.text().catch(() => "");
+      if (res.ok) return JSON.parse(text) as JupiterQuoteResponse;
+      lastError = `Jupiter quote failed (${res.status}): ${text.slice(0, 180)}`;
+      if (isUnroutable(res.status, text)) continue;
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : "Jupiter quote request failed";
+    }
+  }
+  throw new Error(lastError);
+}
 
 export async function fetchJupiterQuote(opts: {
   inputMint: string;
   outputMint: string;
   amount: bigint;
   slippageBps?: number;
-}): Promise<JupiterQuoteResponse> {
+}): Promise<{ quote: JupiterQuoteResponse; router: SwapRouter }> {
   if (opts.amount <= BigInt(0)) throw new Error("Amount must be positive");
-  const params = new URLSearchParams({
+
+  // 1) Swap V2 meta-aggregator — best coverage for thin / new pools.
+  try {
+    const order = await fetchV2Order(opts);
+    // Metis routes can be rebuilt with /build (royalty injection). Aggregator-only
+    // (okx/dflow/jupiterz) need the assembled /order transaction path.
+    const engine = (order.router ?? "").toLowerCase();
+    const router: SwapRouter =
+      !engine || engine === "metis" ? "metis" : "ultra";
+    return { quote: orderToQuote(order), router };
+  } catch (v2Err) {
+    // 2) Legacy Metis v1 as last resort.
+    try {
+      const quote = await fetchMetisV1Quote(opts);
+      return { quote, router: "metis" };
+    } catch {
+      const msg =
+        v2Err instanceof Error ? v2Err.message : "Jupiter quote unavailable";
+      throw new Error(
+        msg.includes("thin") || msg.includes("no route") || msg.includes("No Jupiter")
+          ? msg
+          : `No Jupiter route for this pair yet (thin liquidity). ${msg}`,
+      );
+    }
+  }
+}
+
+/** Assembled swap tx from V2 /order (needed for OKX / Dflow / JupiterZ routes). */
+export async function fetchUltraSwapOrder(opts: {
+  inputMint: string;
+  outputMint: string;
+  amount: bigint;
+  taker: string;
+  slippageBps?: number;
+}): Promise<{ quote: JupiterQuoteResponse; transactionBase64: string }> {
+  const order = await fetchV2Order({
     inputMint: opts.inputMint,
     outputMint: opts.outputMint,
-    amount: opts.amount.toString(),
-    slippageBps: String(opts.slippageBps ?? 100),
+    amount: opts.amount,
+    taker: opts.taker,
+    slippageBps: opts.slippageBps,
   });
-  const res = await fetch(`${JUPITER_SWAP_API}/quote?${params}`, {
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Jupiter quote failed (${res.status}): ${text.slice(0, 180)}`);
+  if (!order.transaction) {
+    throw new Error(
+      "Jupiter did not return a swap transaction for this route — try again or pick a different pair",
+    );
   }
-  return (await res.json()) as JupiterQuoteResponse;
+  return {
+    quote: orderToQuote(order),
+    transactionBase64: order.transaction,
+  };
 }
 
 function projectLeg(
@@ -109,7 +308,7 @@ export async function planSwapQuote(opts: {
     royaltyWallet = leg.token.royaltiesWallet?.trim() || null;
   }
 
-  const quote = await fetchJupiterQuote({
+  const { quote, router } = await fetchJupiterQuote({
     inputMint: opts.input.mint,
     outputMint: opts.output.mint,
     amount: jupiterIn,
@@ -130,7 +329,7 @@ export async function planSwapQuote(opts: {
 
   const routeLabels = [
     ...new Set(
-      quote.routePlan
+      (quote.routePlan ?? [])
         .map((r) => r.swapInfo.label?.trim())
         .filter((l): l is string => !!l),
     ),
@@ -149,6 +348,7 @@ export async function planSwapQuote(opts: {
     routeLabels,
     priceImpactPct: quote.priceImpactPct,
     quote,
+    router,
   };
 }
 
@@ -173,26 +373,140 @@ export type JupiterSwapInstructions = {
   addressLookupTableAddresses: string[];
 };
 
-export async function fetchJupiterSwapInstructions(opts: {
+type V2BuildResponse = {
+  computeBudgetInstructions?: JupiterInstruction[];
+  setupInstructions?: JupiterInstruction[];
+  swapInstruction?: JupiterInstruction;
+  cleanupInstruction?: JupiterInstruction | null;
+  otherInstructions?: JupiterInstruction[];
+  addressesByLookupTableAddress?: Record<string, string[]> | null;
+  error?: string;
+  errorCode?: string | number;
+  message?: string;
+};
+
+function buildResponseToInstructions(
+  json: V2BuildResponse,
+): JupiterSwapInstructions {
+  if (!json.swapInstruction) {
+    throw new Error("Jupiter /build returned no swap instruction");
+  }
+  const lutMap = json.addressesByLookupTableAddress ?? {};
+  return {
+    tokenLedgerInstruction: null,
+    computeBudgetInstructions: json.computeBudgetInstructions ?? [],
+    setupInstructions: [
+      ...(json.setupInstructions ?? []),
+      ...(json.otherInstructions ?? []),
+    ],
+    swapInstruction: json.swapInstruction,
+    cleanupInstruction: json.cleanupInstruction ?? null,
+    addressLookupTableAddresses: Object.keys(lutMap),
+  };
+}
+
+async function fetchV2BuildInstructions(opts: {
+  inputMint: string;
+  outputMint: string;
+  amount: string;
+  userPublicKey: string;
+  slippageBps?: number;
+}): Promise<JupiterSwapInstructions> {
+  const params = new URLSearchParams({
+    inputMint: opts.inputMint,
+    outputMint: opts.outputMint,
+    amount: opts.amount,
+    taker: opts.userPublicKey,
+    slippageBps: String(opts.slippageBps ?? 100),
+  });
+
+  let lastError = "Jupiter /build unavailable";
+  for (const base of JUPITER_V2_BASES) {
+    try {
+      const res = await fetch(`${base}/build?${params}`, {
+        cache: "no-store",
+        headers: jupiterHeaders(),
+      });
+      const text = await res.text().catch(() => "");
+      let json: V2BuildResponse = {};
+      try {
+        json = JSON.parse(text) as V2BuildResponse;
+      } catch {
+        /* keep empty */
+      }
+      if (!res.ok) {
+        lastError = `Jupiter /build failed (${res.status}): ${text.slice(0, 180)}`;
+        continue;
+      }
+      if (json.error || json.errorCode) {
+        lastError =
+          json.error ||
+          json.message ||
+          String(json.errorCode) ||
+          "Jupiter /build unavailable";
+        continue;
+      }
+      return buildResponseToInstructions(json);
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : "Jupiter /build failed";
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function fetchMetisV1SwapInstructions(opts: {
   quote: JupiterQuoteResponse;
   userPublicKey: string;
 }): Promise<JupiterSwapInstructions> {
-  const res = await fetch(`${JUPITER_SWAP_API}/swap-instructions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      quoteResponse: opts.quote,
-      userPublicKey: opts.userPublicKey,
-      wrapAndUnwrapSol: true,
-      dynamicComputeUnitLimit: true,
-    }),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(
-      `Jupiter swap-instructions failed (${res.status}): ${text.slice(0, 180)}`,
-    );
+  let lastError = "Jupiter swap-instructions unavailable";
+  for (const base of JUPITER_METIS_V1_BASES) {
+    try {
+      const res = await fetch(`${base}/swap-instructions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...jupiterHeaders(),
+        },
+        body: JSON.stringify({
+          quoteResponse: opts.quote,
+          userPublicKey: opts.userPublicKey,
+          wrapAndUnwrapSol: true,
+          dynamicComputeUnitLimit: true,
+        }),
+        cache: "no-store",
+      });
+      const text = await res.text().catch(() => "");
+      if (!res.ok) {
+        lastError = `Jupiter swap-instructions failed (${res.status}): ${text.slice(0, 180)}`;
+        continue;
+      }
+      return JSON.parse(text) as JupiterSwapInstructions;
+    } catch (e) {
+      lastError =
+        e instanceof Error ? e.message : "Jupiter swap-instructions failed";
+    }
   }
-  return (await res.json()) as JupiterSwapInstructions;
+  throw new Error(lastError);
+}
+
+/**
+ * Raw Metis instructions so we can inject royalty + platform-fee ixs.
+ * Prefers Swap V2 `/build`, falls back to Metis v1 `/swap-instructions`.
+ */
+export async function fetchJupiterSwapInstructions(opts: {
+  quote: JupiterQuoteResponse;
+  userPublicKey: string;
+  slippageBps?: number;
+}): Promise<JupiterSwapInstructions> {
+  try {
+    return await fetchV2BuildInstructions({
+      inputMint: opts.quote.inputMint,
+      outputMint: opts.quote.outputMint,
+      amount: opts.quote.inAmount,
+      userPublicKey: opts.userPublicKey,
+      slippageBps: opts.slippageBps ?? opts.quote.slippageBps,
+    });
+  } catch {
+    return fetchMetisV1SwapInstructions(opts);
+  }
 }

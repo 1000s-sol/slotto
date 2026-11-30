@@ -21,6 +21,7 @@ import {
 } from "./config";
 import {
   fetchJupiterSwapInstructions,
+  fetchUltraSwapOrder,
   planSwapQuote,
   type JupiterInstruction,
   type SwapFeePlan,
@@ -97,10 +98,150 @@ function empireRoyaltyTransferIxs(opts: {
   ];
 }
 
+function royaltyIxsForPlan(
+  user: PublicKey,
+  plan: SwapFeePlan,
+  side: "input" | "output",
+): TransactionInstruction[] {
+  if (
+    plan.royaltySide !== side ||
+    !plan.royaltyMint ||
+    !plan.royaltyWallet ||
+    BigInt(plan.royaltyAmount) <= BigInt(0)
+  ) {
+    return [];
+  }
+  return empireRoyaltyTransferIxs({
+    owner: user,
+    mint: new PublicKey(plan.royaltyMint),
+    royaltyWallet: new PublicKey(plan.royaltyWallet),
+    amount: BigInt(plan.royaltyAmount),
+  });
+}
+
 export type BuiltSwapTx = {
   plan: SwapFeePlan;
   transactionBase64: string;
 };
+
+async function buildMetisSwapTx(opts: {
+  connection: Connection;
+  user: PublicKey;
+  userPublicKey: string;
+  plan: SwapFeePlan;
+  slippageBps?: number;
+}): Promise<string> {
+  const quoteForSwap = {
+    ...opts.plan.quote,
+    inAmount: opts.plan.jupiterInAmount,
+  };
+
+  const jup = await fetchJupiterSwapInstructions({
+    quote: quoteForSwap,
+    userPublicKey: opts.userPublicKey,
+    slippageBps: opts.slippageBps,
+  });
+
+  const ixs: TransactionInstruction[] = [];
+
+  for (const raw of jup.computeBudgetInstructions ?? []) {
+    ixs.push(ixFromJupiter(raw));
+  }
+  if (jup.tokenLedgerInstruction) {
+    ixs.push(ixFromJupiter(jup.tokenLedgerInstruction));
+  }
+
+  ixs.push(...royaltyIxsForPlan(opts.user, opts.plan, "input"));
+
+  for (const raw of jup.setupInstructions ?? []) {
+    ixs.push(ixFromJupiter(raw));
+  }
+  ixs.push(ixFromJupiter(jup.swapInstruction));
+  if (jup.cleanupInstruction) {
+    ixs.push(ixFromJupiter(jup.cleanupInstruction));
+  }
+
+  ixs.push(...royaltyIxsForPlan(opts.user, opts.plan, "output"));
+
+  ixs.push(
+    SystemProgram.transfer({
+      fromPubkey: opts.user,
+      toPubkey: new PublicKey(SWAP_PLATFORM_FEE_WALLET),
+      lamports: SWAP_PLATFORM_FEE_LAMPORTS,
+    }),
+  );
+
+  const { blockhash } = await opts.connection.getLatestBlockhash("confirmed");
+  const lookups = await loadLookupTables(
+    opts.connection,
+    jup.addressLookupTableAddresses ?? [],
+  );
+
+  const message = new TransactionMessage({
+    payerKey: opts.user,
+    recentBlockhash: blockhash,
+    instructions: ixs,
+  }).compileToV0Message(lookups);
+
+  return Buffer.from(new VersionedTransaction(message).serialize()).toString(
+    "base64",
+  );
+}
+
+/**
+ * Aggregator-only routes (OKX / Dflow / JupiterZ) come back as an assembled tx.
+ * Decompile, inject royalty + platform fee, recompile for the user to sign.
+ */
+async function buildUltraSwapTx(opts: {
+  connection: Connection;
+  user: PublicKey;
+  userPublicKey: string;
+  input: SwapToken;
+  output: SwapToken;
+  plan: SwapFeePlan;
+  slippageBps?: number;
+}): Promise<string> {
+  const ultra = await fetchUltraSwapOrder({
+    inputMint: opts.input.mint,
+    outputMint: opts.output.mint,
+    amount: BigInt(opts.plan.jupiterInAmount),
+    taker: opts.userPublicKey,
+    slippageBps: opts.slippageBps,
+  });
+
+  const vtx = VersionedTransaction.deserialize(
+    Buffer.from(ultra.transactionBase64, "base64"),
+  );
+  const lookupKeys = vtx.message.addressTableLookups.map((l) =>
+    l.accountKey.toBase58(),
+  );
+  const lookups = await loadLookupTables(opts.connection, lookupKeys);
+  const decompiled = TransactionMessage.decompile(vtx.message, {
+    addressLookupTableAccounts: lookups,
+  });
+
+  const ixs: TransactionInstruction[] = [
+    ...royaltyIxsForPlan(opts.user, opts.plan, "input"),
+    ...decompiled.instructions,
+    ...royaltyIxsForPlan(opts.user, opts.plan, "output"),
+    SystemProgram.transfer({
+      fromPubkey: opts.user,
+      toPubkey: new PublicKey(SWAP_PLATFORM_FEE_WALLET),
+      lamports: SWAP_PLATFORM_FEE_LAMPORTS,
+    }),
+  ];
+
+  const { blockhash } = await opts.connection.getLatestBlockhash("confirmed");
+  const message = new TransactionMessage({
+    payerKey: opts.user,
+    recentBlockhash: blockhash,
+    instructions: ixs,
+  }).compileToV0Message(lookups);
+
+  return Buffer.from(new VersionedTransaction(message).serialize()).toString(
+    "base64",
+  );
+}
 
 export async function buildSwapVersionedTransaction(opts: {
   connection: Connection;
@@ -129,92 +270,39 @@ export async function buildSwapVersionedTransaction(opts: {
     throw new Error("Project donation wallet is not configured yet");
   }
 
-  // Re-bind quote amount to the post-royalty Jupiter input.
-  const quoteForSwap = {
-    ...plan.quote,
-    inAmount: plan.jupiterInAmount,
-  };
-
-  const jup = await fetchJupiterSwapInstructions({
-    quote: quoteForSwap,
-    userPublicKey: opts.userPublicKey,
-  });
-
-  const ixs: TransactionInstruction[] = [];
-
-  for (const raw of jup.computeBudgetInstructions ?? []) {
-    ixs.push(ixFromJupiter(raw));
-  }
-  if (jup.tokenLedgerInstruction) {
-    ixs.push(ixFromJupiter(jup.tokenLedgerInstruction));
-  }
-
-  // Sell-side royalty before the swap so only 97% of EMPIRE hits the DEX.
-  if (
-    plan.royaltySide === "input" &&
-    plan.royaltyMint &&
-    plan.royaltyWallet &&
-    BigInt(plan.royaltyAmount) > BigInt(0)
-  ) {
-    ixs.push(
-      ...empireRoyaltyTransferIxs({
-        owner: user,
-        mint: new PublicKey(plan.royaltyMint),
-        royaltyWallet: new PublicKey(plan.royaltyWallet),
-        amount: BigInt(plan.royaltyAmount),
-      }),
-    );
+  let transactionBase64: string;
+  if (plan.router === "ultra") {
+    transactionBase64 = await buildUltraSwapTx({
+      connection: opts.connection,
+      user,
+      userPublicKey: opts.userPublicKey,
+      input: opts.input,
+      output: opts.output,
+      plan,
+      slippageBps: opts.slippageBps,
+    });
+  } else {
+    try {
+      transactionBase64 = await buildMetisSwapTx({
+        connection: opts.connection,
+        user,
+        userPublicKey: opts.userPublicKey,
+        plan,
+        slippageBps: opts.slippageBps,
+      });
+    } catch {
+      // Quote said Metis, but /build failed — try assembled aggregator tx.
+      transactionBase64 = await buildUltraSwapTx({
+        connection: opts.connection,
+        user,
+        userPublicKey: opts.userPublicKey,
+        input: opts.input,
+        output: opts.output,
+        plan,
+        slippageBps: opts.slippageBps,
+      });
+    }
   }
 
-  for (const raw of jup.setupInstructions ?? []) {
-    ixs.push(ixFromJupiter(raw));
-  }
-  ixs.push(ixFromJupiter(jup.swapInstruction));
-  if (jup.cleanupInstruction) {
-    ixs.push(ixFromJupiter(jup.cleanupInstruction));
-  }
-
-  // Buy-side royalty after the swap: 3% of received EMPIRE → project wallet.
-  if (
-    plan.royaltySide === "output" &&
-    plan.royaltyMint &&
-    plan.royaltyWallet &&
-    BigInt(plan.royaltyAmount) > BigInt(0)
-  ) {
-    ixs.push(
-      ...empireRoyaltyTransferIxs({
-        owner: user,
-        mint: new PublicKey(plan.royaltyMint),
-        royaltyWallet: new PublicKey(plan.royaltyWallet),
-        amount: BigInt(plan.royaltyAmount),
-      }),
-    );
-  }
-
-  // Same platform fee as ticket sales → setup vault.
-  ixs.push(
-    SystemProgram.transfer({
-      fromPubkey: user,
-      toPubkey: new PublicKey(SWAP_PLATFORM_FEE_WALLET),
-      lamports: SWAP_PLATFORM_FEE_LAMPORTS,
-    }),
-  );
-
-  const { blockhash } = await opts.connection.getLatestBlockhash("confirmed");
-  const lookups = await loadLookupTables(
-    opts.connection,
-    jup.addressLookupTableAddresses ?? [],
-  );
-
-  const message = new TransactionMessage({
-    payerKey: user,
-    recentBlockhash: blockhash,
-    instructions: ixs,
-  }).compileToV0Message(lookups);
-
-  const tx = new VersionedTransaction(message);
-  return {
-    plan,
-    transactionBase64: Buffer.from(tx.serialize()).toString("base64"),
-  };
+  return { plan, transactionBase64 };
 }
