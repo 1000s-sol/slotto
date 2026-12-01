@@ -22,9 +22,7 @@ import {
 } from "@/lib/lottery/team-vault-wallet";
 import { SWAP_PLATFORM_FEE_WALLET } from "@/lib/swap/config";
 import {
-  fetchJupiterQuote,
-  fetchJupiterSwapInstructions,
-  fetchUltraSwapOrder,
+  fetchVaultSwapExecutable,
   type JupiterInstruction,
 } from "@/lib/swap/jupiter";
 import {
@@ -103,17 +101,18 @@ async function runJupiterAsVault(
   jupiterIn: bigint,
 ): Promise<string> {
   const vault = vaultKp.publicKey.toBase58();
+  // Slightly wider slippage on settle than the preview quote — vault already holds funds.
+  const executable = await fetchVaultSwapExecutable({
+    inputMint: quote.inputMint,
+    outputMint: quote.outputMint,
+    amount: jupiterIn,
+    taker: vault,
+    slippageBps: 150,
+  });
 
-  try {
-    const ultra = await fetchUltraSwapOrder({
-      inputMint: quote.inputMint,
-      outputMint: quote.outputMint,
-      amount: jupiterIn,
-      taker: vault,
-      slippageBps: 100,
-    });
+  if (executable.kind === "transaction") {
     const vtx = VersionedTransaction.deserialize(
-      Buffer.from(ultra.transactionBase64, "base64"),
+      Buffer.from(executable.transactionBase64, "base64"),
     );
     vtx.sign([vaultKp]);
     const signature = await connection.sendRawTransaction(vtx.serialize(), {
@@ -131,32 +130,22 @@ async function runJupiterAsVault(
       throw new Error("Jupiter swap failed on-chain");
     }
     return signature;
-  } catch {
-    const { quote: jupQuote } = await fetchJupiterQuote({
-      inputMint: quote.inputMint,
-      outputMint: quote.outputMint,
-      amount: jupiterIn,
-      slippageBps: 100,
-    });
-    const jup = await fetchJupiterSwapInstructions({
-      quote: { ...jupQuote, inAmount: jupiterIn.toString() },
-      userPublicKey: vault,
-      slippageBps: 100,
-    });
-    const ixs: TransactionInstruction[] = [
-      ...(jup.computeBudgetInstructions ?? []).map(ixFromJupiter),
-      ...(jup.setupInstructions ?? []).map(ixFromJupiter),
-      ixFromJupiter(jup.swapInstruction),
-    ];
-    if (jup.cleanupInstruction) {
-      ixs.push(ixFromJupiter(jup.cleanupInstruction));
-    }
-    const lookups = await loadLookupTables(
-      connection,
-      jup.addressLookupTableAddresses ?? [],
-    );
-    return sendAndConfirmVaultTx(connection, vaultKp, ixs, lookups);
   }
+
+  const jup = executable.instructions;
+  const ixs: TransactionInstruction[] = [
+    ...(jup.computeBudgetInstructions ?? []).map(ixFromJupiter),
+    ...(jup.setupInstructions ?? []).map(ixFromJupiter),
+    ixFromJupiter(jup.swapInstruction),
+  ];
+  if (jup.cleanupInstruction) {
+    ixs.push(ixFromJupiter(jup.cleanupInstruction));
+  }
+  const lookups = await loadLookupTables(
+    connection,
+    jup.addressLookupTableAddresses ?? [],
+  );
+  return sendAndConfirmVaultTx(connection, vaultKp, ixs, lookups);
 }
 
 /**

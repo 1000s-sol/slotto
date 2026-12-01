@@ -491,22 +491,97 @@ async function fetchMetisV1SwapInstructions(opts: {
 
 /**
  * Raw Metis instructions so we can inject royalty + platform-fee ixs.
- * Prefers Swap V2 `/build`, falls back to Metis v1 `/swap-instructions`.
+ * Prefers Swap V2 `/build`. Metis v1 fallback always re-quotes Metis — never
+ * reuse a V2/aggregator quoteResponse (that causes MARKET_NOT_FOUND).
  */
 export async function fetchJupiterSwapInstructions(opts: {
   quote: JupiterQuoteResponse;
   userPublicKey: string;
   slippageBps?: number;
 }): Promise<JupiterSwapInstructions> {
+  const slippageBps = opts.slippageBps ?? opts.quote.slippageBps ?? 100;
   try {
     return await fetchV2BuildInstructions({
       inputMint: opts.quote.inputMint,
       outputMint: opts.quote.outputMint,
       amount: opts.quote.inAmount,
       userPublicKey: opts.userPublicKey,
-      slippageBps: opts.slippageBps ?? opts.quote.slippageBps,
+      slippageBps,
     });
-  } catch {
-    return fetchMetisV1SwapInstructions(opts);
+  } catch (buildErr) {
+    console.warn(
+      "[jupiter] /build failed, Metis v1 re-quote:",
+      buildErr instanceof Error ? buildErr.message : buildErr,
+    );
+    const metisQuote = await fetchMetisV1Quote({
+      inputMint: opts.quote.inputMint,
+      outputMint: opts.quote.outputMint,
+      amount: BigInt(opts.quote.inAmount),
+      slippageBps,
+    });
+    return fetchMetisV1SwapInstructions({
+      quote: metisQuote,
+      userPublicKey: opts.userPublicKey,
+    });
   }
+}
+
+/**
+ * Vault settle path: prefer assembled V2 `/order` (taker=vault), then `/build`,
+ * then Metis v1. Never builds Metis instructions from a V2 route plan.
+ */
+export async function fetchVaultSwapExecutable(opts: {
+  inputMint: string;
+  outputMint: string;
+  amount: bigint;
+  taker: string;
+  slippageBps?: number;
+}): Promise<
+  | { kind: "transaction"; transactionBase64: string }
+  | { kind: "instructions"; instructions: JupiterSwapInstructions }
+> {
+  const slippageBps = opts.slippageBps ?? 100;
+  try {
+    const ultra = await fetchUltraSwapOrder({
+      inputMint: opts.inputMint,
+      outputMint: opts.outputMint,
+      amount: opts.amount,
+      taker: opts.taker,
+      slippageBps,
+    });
+    return { kind: "transaction", transactionBase64: ultra.transactionBase64 };
+  } catch (ultraErr) {
+    console.warn(
+      "[jupiter] vault /order failed:",
+      ultraErr instanceof Error ? ultraErr.message : ultraErr,
+    );
+  }
+
+  try {
+    const instructions = await fetchV2BuildInstructions({
+      inputMint: opts.inputMint,
+      outputMint: opts.outputMint,
+      amount: opts.amount.toString(),
+      userPublicKey: opts.taker,
+      slippageBps,
+    });
+    return { kind: "instructions", instructions };
+  } catch (buildErr) {
+    console.warn(
+      "[jupiter] vault /build failed:",
+      buildErr instanceof Error ? buildErr.message : buildErr,
+    );
+  }
+
+  const metisQuote = await fetchMetisV1Quote({
+    inputMint: opts.inputMint,
+    outputMint: opts.outputMint,
+    amount: opts.amount,
+    slippageBps,
+  });
+  const instructions = await fetchMetisV1SwapInstructions({
+    quote: metisQuote,
+    userPublicKey: opts.taker,
+  });
+  return { kind: "instructions", instructions };
 }
