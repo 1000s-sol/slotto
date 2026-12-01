@@ -6,7 +6,7 @@ import {
   SWAP_PLATFORM_FEE_LAMPORTS,
 } from "@/lib/swap/config";
 import { planSwapQuote } from "@/lib/swap/jupiter";
-import { resolveSwapTokenByMint } from "@/lib/swap/royalties-wallets-db";
+import { resolveTradableSwapTokenByMint } from "@/lib/swap/royalties-wallets-db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -31,12 +31,15 @@ export async function GET(request: Request) {
   const royaltiesBps = donationPercentToBps(donationPercent);
 
   const [input, output] = await Promise.all([
-    resolveSwapTokenByMint(inputMint),
-    resolveSwapTokenByMint(outputMint),
+    resolveTradableSwapTokenByMint(inputMint),
+    resolveTradableSwapTokenByMint(outputMint),
   ]);
   if (!input || !output) {
     return NextResponse.json(
-      { error: "Token not listed for Slotto Swap" },
+      {
+        error:
+          "Token not available to trade yet — project donation wallet not set",
+      },
       { status: 400 },
     );
   }

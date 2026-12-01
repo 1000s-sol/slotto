@@ -13,6 +13,7 @@ const links = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/projects", label: "Projects", icon: "projects" },
   { href: "/buyback", label: "Buyback", icon: "buyback" },
+  { href: "/swap", label: "Swap", icon: "swap", beta: true },
   { href: "/faq", label: "FAQ", icon: "faq" },
   { href: "/contact", label: "Contact", icon: "contact" },
 ] as const;
@@ -37,7 +38,21 @@ function MenuIcon({ open }: { open: boolean }) {
   );
 }
 
-function NavGlyph({ name }: { name: "home" | "projects" | "buyback" | "faq" | "contact" | "profile" | "admin" | "wallet" | "x" }) {
+function NavGlyph({
+  name,
+}: {
+  name:
+    | "home"
+    | "projects"
+    | "buyback"
+    | "swap"
+    | "faq"
+    | "contact"
+    | "profile"
+    | "admin"
+    | "wallet"
+    | "x";
+}) {
   const className =
     name === "x" ? "h-5 w-5 shrink-0 text-white" : "h-5 w-5 shrink-0 text-accent-gold";
   if (name === "x") {
@@ -62,6 +77,12 @@ function NavGlyph({ name }: { name: "home" | "projects" | "buyback" | "faq" | "c
         <>
           <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
           <path d="M12 8v8M9.6 9.8c.4-.7 1.2-1.1 2.4-1.1 1.4 0 2.2.6 2.2 1.6s-.9 1.5-2.4 1.7-2.4.5-2.4 1.6 1 1.6 2.5 1.6c1 0 1.8-.3 2.3-1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      ) : null}
+      {name === "swap" ? (
+        <>
+          <path d="M7 8h11l-2.5-2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M17 16H6l2.5 2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </>
       ) : null}
       {name === "faq" ? (
@@ -94,6 +115,16 @@ function NavGlyph({ name }: { name: "home" | "projects" | "buyback" | "faq" | "c
         </>
       ) : null}
     </svg>
+  );
+}
+
+function BetaTag({ className = "" }: { className?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded px-1 py-0.5 text-[9px] font-bold uppercase leading-none tracking-wide ${className}`}
+    >
+      Beta
+    </span>
   );
 }
 
@@ -167,7 +198,12 @@ export function SiteHeaderNav() {
       >
         {links.map((l) => (
           <Link key={l.href} href={l.href} className={navLinkClass}>
-            {l.label}
+            <span className="inline-flex items-center gap-1.5">
+              {l.label}
+              {"beta" in l && l.beta ? (
+                <BetaTag className="bg-accent-gold/20 text-accent-gold" />
+              ) : null}
+            </span>
           </Link>
         ))}
         <Link href="/profile" className={navLinkClass}>
@@ -197,7 +233,12 @@ export function SiteHeaderNav() {
               onClick={close}
             >
               <NavGlyph name={l.icon} />
-              {l.label}
+              <span className="inline-flex items-center gap-2">
+                {l.label}
+                {"beta" in l && l.beta ? (
+                  <BetaTag className="bg-white/20 text-white" />
+                ) : null}
+              </span>
             </Link>
           ))}
           <Link

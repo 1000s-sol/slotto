@@ -11,11 +11,10 @@ import { SwapDexLogoStrip } from "@/components/swap/swap-dex-logo-strip";
 import { solscanTxUrl } from "@/lib/lottery/config";
 import { confirmSignatureViaApi } from "@/lib/lottery/confirm-signature-client";
 import {
+  SWAP_BASE_TOKENS,
   SWAP_DONATION_DEFAULT_PERCENT,
   SWAP_DONATION_PERCENTS,
-  SWAP_EMPIRE_MINT,
   SWAP_PLATFORM_FEE_LAMPORTS,
-  swapListedTokens,
   type SwapDonationPercent,
   type SwapToken,
 } from "@/lib/swap/config";
@@ -104,7 +103,9 @@ function relativeTime(iso: string): string {
 }
 
 export function SwapPageClient() {
-  const [tokens, setTokens] = useState<SwapToken[]>(() => swapListedTokens());
+  // Public list starts with base legs only; project tokens load from
+  // /api/swap/tokens once a royalties wallet is configured.
+  const [tokens, setTokens] = useState<SwapToken[]>(() => [...SWAP_BASE_TOKENS]);
   const projectTokens = useMemo(
     () => tokens.filter((t) => t.kind === "project"),
     [tokens],
@@ -112,14 +113,12 @@ export function SwapPageClient() {
   const { publicKey, connected, signTransaction } = useWallet();
   const { setVisible } = useWalletModal();
 
-  const [focusProject, setFocusProject] = useState<SwapToken>(
-    () => projectTokens[0]!,
-  );
+  const [focusProject, setFocusProject] = useState<SwapToken | null>(null);
   const [payToken, setPayToken] = useState<SwapToken>(
-    () => tokens.find((t) => t.symbol === "SOL") ?? tokens[0]!,
+    () => SWAP_BASE_TOKENS.find((t) => t.symbol === "SOL") ?? SWAP_BASE_TOKENS[0]!,
   );
   const [receiveToken, setReceiveToken] = useState<SwapToken>(
-    () => projectTokens[0]!,
+    () => SWAP_BASE_TOKENS.find((t) => t.symbol === "USDC") ?? SWAP_BASE_TOKENS[0]!,
   );
   const [amountStr, setAmountStr] = useState("1");
   const [donationPercent, setDonationPercent] = useState<SwapDonationPercent>(
@@ -145,10 +144,12 @@ export function SwapPageClient() {
   const activeProjectMint = useMemo(() => {
     if (payToken.kind === "project") return payToken.mint;
     if (receiveToken.kind === "project") return receiveToken.mint;
-    return focusProject?.mint ?? SWAP_EMPIRE_MINT;
-  }, [payToken, receiveToken, focusProject]);
+    return focusProject?.mint ?? projectTokens[0]?.mint ?? null;
+  }, [payToken, receiveToken, focusProject, projectTokens]);
 
-  const activeProject = tokens.find((t) => t.mint === activeProjectMint);
+  const activeProject = activeProjectMint
+    ? tokens.find((t) => t.mint === activeProjectMint)
+    : undefined;
 
   const projectInTrade = payToken.kind === "project" || receiveToken.kind === "project";
 
@@ -169,9 +170,28 @@ export function SwapPageClient() {
       if (!res.ok || !json.tokens?.length) return;
       setTokens(json.tokens);
       const byMint = new Map(json.tokens.map((t) => [t.mint, t]));
-      setFocusProject((prev) => byMint.get(prev.mint) ?? prev);
-      setPayToken((prev) => byMint.get(prev.mint) ?? prev);
-      setReceiveToken((prev) => byMint.get(prev.mint) ?? prev);
+      const projects = json.tokens.filter((t) => t.kind === "project");
+      setFocusProject((prev) => {
+        if (prev && byMint.has(prev.mint)) return byMint.get(prev.mint)!;
+        return projects[0] ?? null;
+      });
+      setPayToken((prev) => {
+        const next = byMint.get(prev.mint);
+        if (next) return next;
+        return (
+          json.tokens!.find((t) => t.symbol === "SOL") ??
+          json.tokens![0]!
+        );
+      });
+      setReceiveToken((prev) => {
+        const next = byMint.get(prev.mint);
+        if (next) return next;
+        return (
+          projects[0] ??
+          json.tokens!.find((t) => t.symbol === "USDC") ??
+          json.tokens![0]!
+        );
+      });
     } catch {
       /* keep static list */
     }
@@ -182,6 +202,10 @@ export function SwapPageClient() {
   }, [refreshTokens]);
 
   const refreshMarket = useCallback(async () => {
+    if (!activeProjectMint) {
+      setMarket(null);
+      return;
+    }
     try {
       const res = await fetch(
         `/api/swap/market?mint=${encodeURIComponent(activeProjectMint)}`,
@@ -198,6 +222,12 @@ export function SwapPageClient() {
   }, [activeProjectMint]);
 
   const refreshHistory = useCallback(async () => {
+    if (!activeProjectMint) {
+      setTrades([]);
+      setTotalRoyaltyAmount("0");
+      setRoyaltyTradeCount(0);
+      return;
+    }
     try {
       const res = await fetch(
         `/api/swap/history?mint=${encodeURIComponent(activeProjectMint)}&take=50`,
@@ -401,6 +431,9 @@ export function SwapPageClient() {
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent-gold">
             Token swap with enforced project royalties
+            <span className="ml-2 inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-bg-deep bg-accent-gold">
+              Beta
+            </span>
           </p>
           <h1 className="mt-2 text-3xl text-foreground sm:text-4xl">
             Swap &amp; support projects
@@ -415,36 +448,42 @@ export function SwapPageClient() {
           <SwapDexLogoStrip />
         </div>
         <div className="flex shrink-0 flex-col items-stretch gap-3 sm:items-end">
-          <label className="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-            Project token
-            <select
-              value={focusProject.id}
-              onChange={(e) => {
-                const next = projectTokens.find((t) => t.id === e.target.value);
-                if (!next) return;
-                setFocusProject(next);
-                // Keep the swap panel on the focused project when a project
-                // token is already selected on either leg.
-                if (receiveToken.kind === "project") setReceiveToken(next);
-                else if (payToken.kind === "project") setPayToken(next);
-              }}
-              className="min-w-[10rem] rounded-lg border border-border bg-bg-deep px-3 py-2 text-sm font-semibold normal-case tracking-normal text-foreground"
-            >
-              {projectTokens.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.symbol}
-                </option>
-              ))}
-            </select>
-          </label>
+          {projectTokens.length > 0 ? (
+            <label className="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Project token
+              <select
+                value={focusProject?.id ?? projectTokens[0]!.id}
+                onChange={(e) => {
+                  const next = projectTokens.find((t) => t.id === e.target.value);
+                  if (!next) return;
+                  setFocusProject(next);
+                  // Keep the swap panel on the focused project when a project
+                  // token is already selected on either leg.
+                  if (receiveToken.kind === "project") setReceiveToken(next);
+                  else if (payToken.kind === "project") setPayToken(next);
+                }}
+                className="min-w-[10rem] rounded-lg border border-border bg-bg-deep px-3 py-2 text-sm font-semibold normal-case tracking-normal text-foreground"
+              >
+                {projectTokens.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.symbol}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="max-w-xs text-right text-xs text-muted">
+              No project tokens listed yet — founders save a donation wallet to
+              go live.
+            </p>
+          )}
           <WalletConnectButton />
         </div>
       </header>
 
       <div className="mb-6">
         <FounderRoyaltiesPanel
-          mint={focusProject.mint}
-          symbol={focusProject.symbol}
+          preferredMint={focusProject?.mint}
           onWalletSaved={() => void refreshTokens()}
         />
       </div>

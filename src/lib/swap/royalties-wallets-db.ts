@@ -43,19 +43,36 @@ export async function fetchRoyaltiesWalletsByMint(): Promise<Map<string, string>
   return out;
 }
 
+export function tokenHasRoyaltiesWallet(token: SwapToken): boolean {
+  return Boolean(token.royaltiesWallet?.trim());
+}
+
 /**
  * Env fallback + DB override (founder-set wallet wins).
+ * Pass `tradableOnly` for the public swap UI / quote path — only tokens where
+ * a founder has saved a royalties wallet on the Project row.
  */
-export async function resolveSwapProjectTokens(): Promise<SwapToken[]> {
+export async function resolveSwapProjectTokens(opts?: {
+  tradableOnly?: boolean;
+}): Promise<SwapToken[]> {
   const dbWallets = await fetchRoyaltiesWalletsByMint();
-  return SWAP_PROJECT_TOKENS.map((t) => {
+  const out: SwapToken[] = [];
+  for (const t of SWAP_PROJECT_TOKENS) {
     const fromDb = dbWallets.get(t.mint);
+    if (opts?.tradableOnly && !fromDb) continue;
     const fromEnv = royaltiesWalletEnv(t.symbol);
-    return {
+    out.push({
       ...t,
       royaltiesWallet: fromDb || fromEnv || "",
-    };
-  });
+    });
+  }
+  return out;
+}
+
+/** Base legs + project tokens that are live for public trading. */
+export async function resolveTradableSwapTokens(): Promise<SwapToken[]> {
+  const project = await resolveSwapProjectTokens({ tradableOnly: true });
+  return [...SWAP_BASE_TOKENS, ...project];
 }
 
 export async function resolveSwapTokenByMint(
@@ -67,6 +84,25 @@ export async function resolveSwapTokenByMint(
   const project = list.find((t) => t.mint === mint);
   if (project) return project;
   return swapTokenByMint(mint);
+}
+
+/**
+ * Resolve a mint for quoting/building. Project tokens need a founder-saved
+ * royalties wallet before end users can trade them.
+ */
+export async function resolveTradableSwapTokenByMint(
+  mint: string,
+): Promise<SwapToken | undefined> {
+  const key = mint.trim();
+  const base = SWAP_BASE_TOKENS.find((t) => t.mint === key);
+  if (base) return base;
+
+  const dbWallets = await fetchRoyaltiesWalletsByMint();
+  const fromDb = dbWallets.get(key);
+  if (!fromDb) return undefined;
+
+  const list = await resolveSwapProjectTokens();
+  return list.find((t) => t.mint === key);
 }
 
 export async function setProjectRoyaltiesWallet(opts: {

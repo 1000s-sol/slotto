@@ -6,7 +6,7 @@ import {
   parseDonationPercent,
 } from "@/lib/swap/config";
 import { buildSwapVersionedTransaction } from "@/lib/swap/build-swap-transaction";
-import { resolveSwapTokenByMint } from "@/lib/swap/royalties-wallets-db";
+import { resolveTradableSwapTokenByMint } from "@/lib/swap/royalties-wallets-db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -49,15 +49,18 @@ export async function POST(request: Request) {
   const royaltiesBps = donationPercentToBps(donationPercent);
 
   const [input, output] = await Promise.all([
-    resolveSwapTokenByMint(inputMint),
-    resolveSwapTokenByMint(outputMint),
+    resolveTradableSwapTokenByMint(inputMint),
+    resolveTradableSwapTokenByMint(outputMint),
   ]);
   if (!userPublicKey || userPublicKey.length < 32) {
     return NextResponse.json({ error: "Invalid wallet" }, { status: 400 });
   }
   if (!input || !output) {
     return NextResponse.json(
-      { error: "Token not listed for Slotto Swap" },
+      {
+        error:
+          "Token not available to trade yet — project donation wallet not set",
+      },
       { status: 400 },
     );
   }

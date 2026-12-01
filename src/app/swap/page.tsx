@@ -9,9 +9,9 @@ import {
 
 const siteUrl = getSiteUrl().replace(/\/$/, "");
 const pageUrl = `${siteUrl}/swap`;
-const title = "Slotto Swap";
+const title = "Slotto Swap (Beta)";
 const description =
-  "Token swap with enforced project royalties. Trade SOL, USDC, and listed Slotto project tokens — choose 2–10% of the project-token side and 100% of that cut goes to the project wallet.";
+  "Token swap with enforced project royalties. Trade SOL, USDC, and Slotto project tokens that have a founder donation wallet — choose 2–10% of the project-token side and 100% of that cut goes to the project.";
 
 const shareImage = `${siteShareImageUrl(siteUrl)}&swap=1`;
 
