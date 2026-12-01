@@ -732,7 +732,7 @@ export function SwapPageClient() {
       </div>
 
       {/* Price / royalties strip */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={`${market?.symbol ?? activeProject?.symbol ?? "Token"} price`}
           value={formatUsd(market?.priceUsd, 6)}
@@ -762,7 +762,7 @@ export function SwapPageClient() {
         />
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
         {/* Chart + tape */}
         <div className="min-w-0 space-y-6">
           <section className="overflow-hidden rounded-2xl border border-border bg-bg-elevated/70">
@@ -896,7 +896,7 @@ export function SwapPageClient() {
         </div>
 
         {/* Swap panel */}
-        <aside className="min-w-0 xl:sticky xl:top-24 xl:self-start">
+        <aside className="min-w-0 lg:sticky lg:top-24 lg:self-start">
           <div className="rounded-2xl border border-border bg-bg-elevated/90 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.35)] sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">
