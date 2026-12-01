@@ -11,11 +11,13 @@ const SALE_BANNERS: Record<string, string> = {
   FRENS: "sale-frens.PNG",
   BUX: "sale-bux.PNG",
   CSZ420: "sale-csz420.PNG",
+  CJT: "sale-cjt.JPG",
 };
 
 /** Known SPL mints → banner/ticker key (catalog/dex labels often aren't the ticker). */
 const SALE_BANNER_BY_MINT: Record<string, keyof typeof SALE_BANNERS> = {
   EmpirdtfUMfBQXEjnNmTngeimjfizfuSBD3TN9zqzydj: "EMPIRE",
+  "7ztGsbEkbSzeeUgm3SwCp6hkmaJe3Gwi4zgvANKSfYML": "CJT",
 };
 
 function socialBannerUrl(filename: string): string {
