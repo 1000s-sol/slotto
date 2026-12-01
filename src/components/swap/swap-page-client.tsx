@@ -2,7 +2,16 @@
 
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { VersionedTransaction } from "@solana/web3.js";
+import {
+  createAssociatedTokenAccountIdempotentInstruction,
+  createTransferCheckedInstruction,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
+import {
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { WalletConnectButton } from "@/components/solana/wallet-connect-button";
@@ -20,6 +29,98 @@ import {
 } from "@/lib/swap/config";
 import type { SwapMarketSnapshot } from "@/lib/swap/market";
 import type { SwapTradePublic } from "@/lib/swap/trades-db";
+
+const SWAP_RESUME_KEY = "slotto_swap_payfirst_resume";
+
+type SwapResumeState = {
+  quoteToken: string;
+  payTxSignature: string;
+  user: string;
+  inputSymbol: string;
+  outputSymbol: string;
+};
+
+type LockJson = {
+  ok?: boolean;
+  error?: string;
+  quoteToken?: string;
+  vault?: string;
+  vaultAta?: string | null;
+  tokenProgramId?: string | null;
+  payKind?: "sol" | "spl";
+  payLamports?: string;
+  payTokenRaw?: string | null;
+  inputMint?: string;
+  outputMint?: string;
+  inputSymbol?: string;
+  outputSymbol?: string;
+  inputDecimals?: number;
+  userOutAmount?: string;
+  royaltyAmount?: string;
+  royaltyMint?: string | null;
+  royaltyWallet?: string | null;
+  platformFeeLamports?: number;
+  routeLabels?: string[];
+};
+
+async function fetchServerBlockhash(): Promise<{
+  blockhash: string;
+  lastValidBlockHeight: number;
+}> {
+  const res = await fetch("/api/lottery/blockhash", { cache: "no-store" });
+  const json = (await res.json()) as {
+    blockhash?: string;
+    lastValidBlockHeight?: number;
+    error?: string;
+  };
+  if (!res.ok || !json.blockhash || json.lastValidBlockHeight == null) {
+    throw new Error(json.error ?? "Could not fetch blockhash");
+  }
+  return {
+    blockhash: json.blockhash,
+    lastValidBlockHeight: json.lastValidBlockHeight,
+  };
+}
+
+async function broadcastSignedPayTx(raw: Uint8Array): Promise<string> {
+  const res = await fetch("/api/swap/send-pay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      transaction: Buffer.from(raw).toString("base64"),
+    }),
+  });
+  const json = (await res.json()) as { signature?: string; error?: string };
+  if (!res.ok || !json.signature) {
+    throw new Error(json.error ?? "Could not broadcast payment");
+  }
+  return json.signature;
+}
+
+function loadSwapResume(user: string): SwapResumeState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(SWAP_RESUME_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SwapResumeState;
+    if (parsed.user !== user || !parsed.quoteToken || !parsed.payTxSignature) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveSwapResume(state: SwapResumeState): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(SWAP_RESUME_KEY, JSON.stringify(state));
+}
+
+function clearSwapResume(): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(SWAP_RESUME_KEY);
+}
 
 type QuoteJson = {
   ok?: boolean;
@@ -130,8 +231,12 @@ export function SwapPageClient() {
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [txError, setTxError] = useState<string | null>(null);
   const [signature, setSignature] = useState<string | null>(null);
+  const [paySignature, setPaySignature] = useState<string | null>(null);
+  const [lockedQuoteToken, setLockedQuoteToken] = useState<string | null>(null);
+  const [resumeReady, setResumeReady] = useState(false);
 
   const [market, setMarket] = useState<SwapMarketSnapshot | null>(null);
   const [trades, setTrades] = useState<SwapTradePublic[]>([]);
@@ -206,6 +311,21 @@ export function SwapPageClient() {
     void refreshTokens();
   }, [refreshTokens]);
 
+  useEffect(() => {
+    if (!publicKey) {
+      setResumeReady(false);
+      return;
+    }
+    const resume = loadSwapResume(publicKey.toBase58());
+    if (!resume) {
+      setResumeReady(false);
+      return;
+    }
+    setLockedQuoteToken(resume.quoteToken);
+    setPaySignature(resume.payTxSignature);
+    setResumeReady(true);
+  }, [publicKey]);
+
   const refreshMarket = useCallback(async () => {
     if (!activeProjectMint) {
       setMarket(null);
@@ -265,7 +385,6 @@ export function SwapPageClient() {
 
   const refreshQuote = useCallback(async () => {
     setQuoteError(null);
-    setSignature(null);
     if (!amountBase || amountBase <= BigInt(0)) {
       setQuote(null);
       return;
@@ -319,6 +438,56 @@ export function SwapPageClient() {
     setQuote(null);
   };
 
+  const settleSwap = useCallback(
+    async (opts: { quoteToken: string; payTxSignature: string }) => {
+      setBusyLabel("Settling swap…");
+      const confirmRes = await fetch("/api/swap/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quoteToken: opts.quoteToken,
+          payTxSignature: opts.payTxSignature,
+        }),
+      });
+      const confirmed = (await confirmRes.json()) as {
+        ok?: boolean;
+        error?: string;
+        settleTxSignature?: string;
+        payTxSignature?: string;
+        userOutAmount?: string;
+      };
+      if (!confirmRes.ok || !confirmed.settleTxSignature) {
+        throw new Error(confirmed.error ?? "Settle failed");
+      }
+      clearSwapResume();
+      setResumeReady(false);
+      setLockedQuoteToken(null);
+      setPaySignature(opts.payTxSignature);
+      setSignature(confirmed.settleTxSignature);
+      void refreshHistory();
+      void refreshQuote();
+      return confirmed;
+    },
+    [refreshHistory, refreshQuote],
+  );
+
+  const onRetrySettle = useCallback(async () => {
+    if (!lockedQuoteToken || !paySignature) return;
+    setBusy(true);
+    setTxError(null);
+    try {
+      await settleSwap({
+        quoteToken: lockedQuoteToken,
+        payTxSignature: paySignature,
+      });
+    } catch (e) {
+      setTxError(e instanceof Error ? e.message : "Settle failed");
+    } finally {
+      setBusy(false);
+      setBusyLabel(null);
+    }
+  }, [lockedQuoteToken, paySignature, settleSwap]);
+
   const onSwap = async () => {
     setTxError(null);
     setSignature(null);
@@ -340,10 +509,18 @@ export function SwapPageClient() {
       );
       return;
     }
+    if (!projectInTrade) {
+      setTxError("Select a project token — donation is required on every swap");
+      return;
+    }
 
     setBusy(true);
+    setBusyLabel("Locking quote…");
+    let sentPay: string | null = null;
+    let lockedToken: string | null = null;
+
     try {
-      const buildRes = await fetch("/api/swap/build", {
+      const lockRes = await fetch("/api/swap/lock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -355,67 +532,123 @@ export function SwapPageClient() {
           slippageBps: 100,
         }),
       });
-      const built = (await buildRes.json()) as {
-        ok?: boolean;
-        error?: string;
-        transaction?: string;
-        plan?: QuoteJson;
-      };
-      if (!buildRes.ok || !built.transaction) {
-        throw new Error(built.error ?? "Could not build swap");
+      const locked = (await lockRes.json()) as LockJson;
+      if (!lockRes.ok || !locked.quoteToken || !locked.vault || !locked.payKind) {
+        throw new Error(locked.error ?? "Could not lock swap quote");
+      }
+      lockedToken = locked.quoteToken;
+      setLockedQuoteToken(locked.quoteToken);
+
+      const buyer = publicKey;
+      const vault = new PublicKey(locked.vault);
+      const tx = new Transaction();
+
+      if (locked.payKind === "sol") {
+        const lamports = BigInt(locked.payLamports ?? "0");
+        if (lamports <= BigInt(0)) {
+          throw new Error("Invalid SOL payment amount");
+        }
+        tx.add(
+          SystemProgram.transfer({
+            fromPubkey: buyer,
+            toPubkey: vault,
+            lamports,
+          }),
+        );
+      } else {
+        const payTokenRaw = BigInt(locked.payTokenRaw ?? "0");
+        const feeLamports = BigInt(locked.payLamports ?? "0");
+        if (payTokenRaw <= BigInt(0)) {
+          throw new Error("Invalid token payment amount");
+        }
+        if (!locked.vaultAta || !locked.tokenProgramId) {
+          throw new Error("Vault token account unavailable — try again");
+        }
+        const mint = new PublicKey(locked.inputMint ?? payToken.mint);
+        const tokenProgram = new PublicKey(locked.tokenProgramId);
+        const vaultAta = new PublicKey(locked.vaultAta);
+        const userAta = getAssociatedTokenAddressSync(
+          mint,
+          buyer,
+          false,
+          tokenProgram,
+        );
+        tx.add(
+          createAssociatedTokenAccountIdempotentInstruction(
+            buyer,
+            vaultAta,
+            vault,
+            mint,
+            tokenProgram,
+          ),
+          createTransferCheckedInstruction(
+            userAta,
+            mint,
+            vaultAta,
+            buyer,
+            payTokenRaw,
+            locked.inputDecimals ?? payToken.decimals,
+            [],
+            tokenProgram,
+          ),
+        );
+        if (feeLamports > BigInt(0)) {
+          tx.add(
+            SystemProgram.transfer({
+              fromPubkey: buyer,
+              toPubkey: vault,
+              lamports: feeLamports,
+            }),
+          );
+        }
       }
 
-      const tx = VersionedTransaction.deserialize(
-        Buffer.from(built.transaction, "base64"),
-      );
+      setBusyLabel("Confirm deposit in wallet…");
+      const { blockhash } = await fetchServerBlockhash();
+      tx.recentBlockhash = blockhash;
+      tx.feePayer = buyer;
+
       const signed = await signTransaction(tx);
-      const sendRes = await fetch("/api/swap/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          transaction: Buffer.from(signed.serialize()).toString("base64"),
-        }),
+      const payTxSignature = await broadcastSignedPayTx(signed.serialize());
+      sentPay = payTxSignature;
+      setPaySignature(payTxSignature);
+      saveSwapResume({
+        quoteToken: locked.quoteToken,
+        payTxSignature,
+        user: publicKey.toBase58(),
+        inputSymbol: locked.inputSymbol ?? payToken.symbol,
+        outputSymbol: locked.outputSymbol ?? receiveToken.symbol,
       });
-      const sent = (await sendRes.json()) as {
-        ok?: boolean;
-        signature?: string;
-        error?: string;
-      };
-      if (!sendRes.ok || !sent.signature) {
-        throw new Error(sent.error ?? "Broadcast failed");
-      }
-      setSignature(sent.signature);
-      const conf = await confirmSignatureViaApi(sent.signature);
+      setResumeReady(true);
+
+      const conf = await confirmSignatureViaApi(payTxSignature);
       if (!conf.confirmed) {
-        throw new Error(conf.error ?? "Confirmation timed out — check Solscan");
+        console.warn("[swap] pay confirm soft-fail", conf.error);
       }
 
-      const plan = built.plan ?? quote;
-      void fetch("/api/swap/record", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          signature: sent.signature,
-          wallet: publicKey.toBase58(),
-          inputMint: payToken.mint,
-          outputMint: receiveToken.mint,
-          inputAmount: amountBase.toString(),
-          outputAmount: plan?.userOutAmount ?? "0",
-          royaltyMint: plan?.royaltyMint ?? null,
-          royaltyAmount: plan?.royaltyAmount ?? null,
-          royaltyWallet: plan?.royaltyWallet ?? null,
-          platformFeeLamports:
-            plan?.platformFeeLamports ?? SWAP_PLATFORM_FEE_LAMPORTS,
-          routeLabels: plan?.routeLabels ?? [],
-        }),
-      }).then(() => refreshHistory());
-
-      void refreshQuote();
-      void refreshHistory();
+      await settleSwap({
+        quoteToken: locked.quoteToken,
+        payTxSignature,
+      });
     } catch (e) {
+      const resumeSig = sentPay ?? paySignature;
+      const resumeQuote = lockedToken ?? lockedQuoteToken;
+      if (resumeSig && resumeQuote && publicKey) {
+        setPaySignature(resumeSig);
+        setLockedQuoteToken(resumeQuote);
+        setResumeReady(true);
+        saveSwapResume({
+          quoteToken: resumeQuote,
+          payTxSignature: resumeSig,
+          user: publicKey.toBase58(),
+          inputSymbol: payToken.symbol,
+          outputSymbol: receiveToken.symbol,
+        });
+      }
       setTxError(e instanceof Error ? e.message : "Swap failed");
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -808,6 +1041,22 @@ export function SwapPageClient() {
             {txError ? (
               <p className="mt-3 text-xs text-red-300">{txError}</p>
             ) : null}
+            {paySignature && !signature ? (
+              <p className="mt-3 text-xs text-muted">
+                Deposit sent.{" "}
+                <a
+                  href={solscanTxUrl(paySignature)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent-cyan underline"
+                >
+                  View payment
+                </a>
+                {resumeReady
+                  ? " — if settle stalled, retry below."
+                  : null}
+              </p>
+            ) : null}
             {signature ? (
               <p className="mt-3 text-xs text-accent-cyan">
                 Swapped.{" "}
@@ -820,6 +1069,17 @@ export function SwapPageClient() {
                   View on Solscan
                 </a>
               </p>
+            ) : null}
+
+            {resumeReady && paySignature && lockedQuoteToken && !signature ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onRetrySettle()}
+                className="mt-4 w-full rounded-xl border border-accent-cyan/50 bg-bg-deep px-4 py-3 text-sm font-semibold text-accent-cyan disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy ? busyLabel ?? "Retrying settle…" : "Retry settle payout"}
+              </button>
             ) : null}
 
             <button
@@ -842,7 +1102,7 @@ export function SwapPageClient() {
                 : !projectInTrade
                   ? "Select a project token to swap"
                   : busy
-                    ? "Confirm in wallet…"
+                    ? busyLabel ?? "Working…"
                     : quoting
                       ? "Updating quote…"
                       : `Swap ${payToken.symbol} → ${receiveToken.symbol}`}
