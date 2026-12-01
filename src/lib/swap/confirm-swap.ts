@@ -1,11 +1,59 @@
 import { randomUUID } from "node:crypto";
 
+import { notifyDiscordSwapTrade } from "@/lib/discord-ticket-bot/post-swap-trade";
 import { prisma } from "@/lib/prisma";
 import { ensureSwapSettlementsTable } from "@/lib/swap/ensure-swap-settlements-table";
 import { executeVaultSwap } from "@/lib/swap/execute-vault-swap";
 import { recordSwapTrade } from "@/lib/swap/trades-db";
 import type { SwapQuotePayload } from "@/lib/swap/swap-quote";
 import { verifySwapPayment } from "@/lib/swap/verify-swap-payment";
+
+function projectMintFromQuote(quote: SwapQuotePayload): string | null {
+  if (quote.royaltyMint?.trim()) return quote.royaltyMint.trim();
+  if (quote.royaltySide === "input") return quote.inputMint;
+  if (quote.royaltySide === "output") return quote.outputMint;
+  return null;
+}
+
+async function fireSwapDiscordNotify(opts: {
+  quote: SwapQuotePayload;
+  settleTxSignature: string;
+  userOutAmount: string;
+}): Promise<void> {
+  const projectMint = projectMintFromQuote(opts.quote);
+  try {
+    await notifyDiscordSwapTrade({
+      signature: opts.settleTxSignature,
+      wallet: opts.quote.user,
+      inputMint: opts.quote.inputMint,
+      outputMint: opts.quote.outputMint,
+      inputSymbol: opts.quote.inputSymbol,
+      outputSymbol: opts.quote.outputSymbol,
+      inputAmount: opts.quote.amount,
+      outputAmount: opts.userOutAmount,
+      inputDecimals: opts.quote.inputDecimals,
+      outputDecimals: opts.quote.outputDecimals,
+      royaltyMint: opts.quote.royaltyMint,
+      royaltyAmount: opts.quote.royaltyAmount,
+      royaltySymbol: opts.quote.royaltyMint
+        ? opts.quote.royaltySide === "input"
+          ? opts.quote.inputSymbol
+          : opts.quote.outputSymbol
+        : null,
+      royaltyDecimals:
+        opts.quote.royaltySide === "input"
+          ? opts.quote.inputDecimals
+          : opts.quote.outputDecimals,
+      donationPercent: opts.quote.donationPercent,
+      projectMint,
+    });
+  } catch (e) {
+    console.warn(
+      "[swap] discord notify failed:",
+      e instanceof Error ? e.message : e,
+    );
+  }
+}
 
 function isValidTxSignature(signature: string): boolean {
   return /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(signature);
@@ -84,6 +132,11 @@ export async function confirmSwapDeposit(opts: {
 
   const existing = await loadByPayTx(payTxSignature);
   if (existing?.settleTxSignature) {
+    await fireSwapDiscordNotify({
+      quote: opts.quote,
+      settleTxSignature: existing.settleTxSignature,
+      userOutAmount: existing.userOutAmount || opts.quote.userOutAmount,
+    });
     return {
       payTxSignature,
       settleTxSignature: existing.settleTxSignature,
@@ -120,6 +173,11 @@ export async function confirmSwapDeposit(opts: {
   if (!claimed) {
     const again = await loadByPayTx(payTxSignature);
     if (again?.settleTxSignature) {
+      await fireSwapDiscordNotify({
+        quote: opts.quote,
+        settleTxSignature: again.settleTxSignature,
+        userOutAmount: again.userOutAmount || opts.quote.userOutAmount,
+      });
       return {
         payTxSignature,
         settleTxSignature: again.settleTxSignature,
@@ -137,15 +195,7 @@ export async function confirmSwapDeposit(opts: {
       settled.userOutAmount,
     );
 
-    const projectMint =
-      opts.quote.royaltyMint ||
-      (opts.quote.inputMint !== opts.quote.outputMint
-        ? opts.quote.royaltySide === "input"
-          ? opts.quote.inputMint
-          : opts.quote.royaltySide === "output"
-            ? opts.quote.outputMint
-            : null
-        : null);
+    const projectMint = projectMintFromQuote(opts.quote);
 
     await recordSwapTrade({
       signature: settled.settleTxSignature,
@@ -162,6 +212,12 @@ export async function confirmSwapDeposit(opts: {
       projectMint,
       platformFeeLamports: opts.quote.platformFeeLamports,
       routeLabels: opts.quote.routeLabels,
+    });
+
+    await fireSwapDiscordNotify({
+      quote: opts.quote,
+      settleTxSignature: settled.settleTxSignature,
+      userOutAmount: settled.userOutAmount,
     });
 
     return {

@@ -301,6 +301,12 @@ model DiscordTicketSaleNotify {
   postedAt  DateTime @default(now())
 }
 
+/// Idempotency: one Discord blast per Slotto Swap settle signature.
+model DiscordSwapTradeNotify {
+  signature String   @id
+  postedAt  DateTime @default(now())
+}
+
 /// Public draw labels (#1, #2) vs test draws (TEST-11). On-chain draw id is unchanged.
 enum OnChainDrawKind {
   TEST
