@@ -22,12 +22,17 @@ export const FOUNDER_DISCORD_BY_PROJECT_SLUG: Readonly<Record<string, string>> =
     lunarverse: "1194079661794263090", // Lunarverse founder
     "solana-deads": "898793340693266442", // Solana Deads founder
     "omerta-empire-city": "308756045835272192", // Mike (Omerta Empire City)
+    "crouton-jones": "684228965874794499", // Crouton Jones (CJT)
   };
 
-/** Mint → project slug for swap tokens (when a buyback row has no slug yet). */
+/** Crouton Jones / $CJT mint (buyback inventory). */
+const CJT_MINT = "7ztGsbEkbSzeeUgm3SwCp6hkmaJe3Gwi4zgvANKSfYML";
+
+/** Mint → project slug when a buyback row has no slug yet. */
 export const FOUNDER_PROJECT_SLUG_BY_MINT: Readonly<Record<string, string>> = {
   [SWAP_EMPIRE_MINT]: "omerta-empire-city",
   [SWAP_DEADS_MINT]: "solana-deads",
+  [CJT_MINT]: "crouton-jones",
 };
 
 export function isGlobalFounderDiscordId(discordId: string | null | undefined): boolean {
