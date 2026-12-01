@@ -3,7 +3,7 @@
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { VersionedTransaction } from "@solana/web3.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { WalletConnectButton } from "@/components/solana/wallet-connect-button";
 import { FounderRoyaltiesPanel } from "@/components/swap/founder-royalties-panel";
@@ -117,9 +117,11 @@ export function SwapPageClient() {
   const [payToken, setPayToken] = useState<SwapToken>(
     () => SWAP_BASE_TOKENS.find((t) => t.symbol === "SOL") ?? SWAP_BASE_TOKENS[0]!,
   );
+  // Placeholder until /api/swap/tokens hydrates a tradable project token.
   const [receiveToken, setReceiveToken] = useState<SwapToken>(
     () => SWAP_BASE_TOKENS.find((t) => t.symbol === "USDC") ?? SWAP_BASE_TOKENS[0]!,
   );
+  const hydratedProjectLeg = useRef(false);
   const [amountStr, setAmountStr] = useState("1");
   const [donationPercent, setDonationPercent] = useState<SwapDonationPercent>(
     SWAP_DONATION_DEFAULT_PERCENT,
@@ -171,26 +173,29 @@ export function SwapPageClient() {
       setTokens(json.tokens);
       const byMint = new Map(json.tokens.map((t) => [t.mint, t]));
       const projects = json.tokens.filter((t) => t.kind === "project");
+      const sol =
+        json.tokens.find((t) => t.symbol === "SOL") ?? json.tokens[0]!;
+      const usdc = json.tokens.find((t) => t.symbol === "USDC");
+
       setFocusProject((prev) => {
         if (prev && byMint.has(prev.mint)) return byMint.get(prev.mint)!;
         return projects[0] ?? null;
       });
-      setPayToken((prev) => {
-        const next = byMint.get(prev.mint);
-        if (next) return next;
-        return (
-          json.tokens!.find((t) => t.symbol === "SOL") ??
-          json.tokens![0]!
-        );
-      });
+
+      // First hydrate: default SOL → first project so donation % is visible
+      // (swaps always include a project-token donation).
+      if (!hydratedProjectLeg.current && projects[0]) {
+        hydratedProjectLeg.current = true;
+        setPayToken(sol);
+        setReceiveToken(projects[0]);
+        return;
+      }
+
+      setPayToken((prev) => byMint.get(prev.mint) ?? sol);
       setReceiveToken((prev) => {
-        const next = byMint.get(prev.mint);
-        if (next) return next;
-        return (
-          projects[0] ??
-          json.tokens!.find((t) => t.symbol === "USDC") ??
-          json.tokens![0]!
-        );
+        const kept = byMint.get(prev.mint);
+        if (kept) return kept;
+        return projects[0] ?? usdc ?? sol;
       });
     } catch {
       /* keep static list */
@@ -268,6 +273,11 @@ export function SwapPageClient() {
     if (payToken.mint === receiveToken.mint) {
       setQuote(null);
       setQuoteError("Choose two different tokens");
+      return;
+    }
+    if (payToken.kind !== "project" && receiveToken.kind !== "project") {
+      setQuote(null);
+      setQuoteError("Select a project token — donation is required on every swap");
       return;
     }
     setQuoting(true);
@@ -699,43 +709,46 @@ export function SwapPageClient() {
               readOnlyAmount
             />
 
-            {projectInTrade ? (
-              <div className="mt-4 rounded-xl border border-accent-gold/30 bg-accent-gold/5 px-3 py-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-gold">
-                  Project donation
-                </p>
-                <p className="mt-1 text-xs leading-snug text-muted">
-                  Pick a percent of the{" "}
-                  {activeProject?.symbol ?? "project token"} side. 100% of that
-                  donation goes to the project wallet attached to this token —
-                  like NFT royalties, but for swaps.
-                </p>
-                <div className="mt-3 grid grid-cols-4 gap-1.5">
-                  {SWAP_DONATION_PERCENTS.map((pct) => {
-                    const active = donationPercent === pct;
-                    return (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setDonationPercent(pct)}
-                        className={
-                          active
-                            ? "rounded-lg bg-accent-gold px-2 py-2 text-sm font-semibold text-bg-deep"
-                            : "rounded-lg border border-border bg-surface/60 px-2 py-2 text-sm font-semibold text-muted hover:text-foreground"
-                        }
-                      >
-                        {pct}%
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <p className="mt-4 rounded-xl border border-border/70 bg-surface/40 px-3 py-2 text-xs text-muted">
-                Include {activeProject?.symbol ?? "a project token"} in the swap
-                to donate to that project.
+            <div className="mt-4 rounded-xl border border-accent-gold/30 bg-accent-gold/5 px-3 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-gold">
+                Project donation
               </p>
-            )}
+              {projectInTrade ? (
+                <>
+                  <p className="mt-1 text-xs leading-snug text-muted">
+                    Required — pick a percent of the{" "}
+                    {activeProject?.symbol ?? "project token"} side. 100% of
+                    that donation goes to the project wallet attached to this
+                    token.
+                  </p>
+                  <div className="mt-3 grid grid-cols-4 gap-1.5">
+                    {SWAP_DONATION_PERCENTS.map((pct) => {
+                      const active = donationPercent === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setDonationPercent(pct)}
+                          className={
+                            active
+                              ? "rounded-lg bg-accent-gold px-2 py-2 text-sm font-semibold text-bg-deep"
+                              : "rounded-lg border border-border bg-surface/60 px-2 py-2 text-sm font-semibold text-muted hover:text-foreground"
+                          }
+                        >
+                          {pct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <p className="mt-1 text-xs leading-snug text-amber-100/90">
+                  {projectTokens.length > 0
+                    ? `Select a project token (e.g. ${projectTokens[0]!.symbol}) on one side — every Slotto Swap includes a project donation.`
+                    : "No project tokens are live yet. Founders must save a donation wallet before swaps unlock."}
+                </p>
+              )}
+            </div>
 
             <div className="mt-4 space-y-1.5 rounded-xl border border-border/70 bg-surface/40 px-3 py-3 text-xs text-muted">
               <Row
@@ -817,6 +830,8 @@ export function SwapPageClient() {
                 !amountBase ||
                 !!quoteError ||
                 !!missingRoyaltyWallet ||
+                !projectInTrade ||
+                projectTokens.length === 0 ||
                 payToken.mint === receiveToken.mint
               }
               onClick={() => void onSwap()}
@@ -824,11 +839,13 @@ export function SwapPageClient() {
             >
               {!connected
                 ? "Connect wallet"
-                : busy
-                  ? "Confirm in wallet…"
-                  : quoting
-                    ? "Updating quote…"
-                    : `Swap ${payToken.symbol} → ${receiveToken.symbol}`}
+                : !projectInTrade
+                  ? "Select a project token to swap"
+                  : busy
+                    ? "Confirm in wallet…"
+                    : quoting
+                      ? "Updating quote…"
+                      : `Swap ${payToken.symbol} → ${receiveToken.symbol}`}
             </button>
           </div>
         </aside>
