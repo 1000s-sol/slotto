@@ -85,7 +85,7 @@ export function SocialProfileCell({
         href={profile.profileUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex max-w-full items-center gap-2 hover:opacity-90"
+        className="inline-flex items-center gap-2 whitespace-nowrap hover:opacity-90"
         title={profile.username}
       >
         {inner}
@@ -94,7 +94,10 @@ export function SocialProfileCell({
   }
 
   return (
-    <span className="inline-flex max-w-full items-center gap-2" title={profile.username}>
+    <span
+      className="inline-flex items-center gap-2 whitespace-nowrap"
+      title={profile.username}
+    >
       {inner}
     </span>
   );
