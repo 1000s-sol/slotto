@@ -475,7 +475,7 @@ function CurrentDrawTable({
   const nextSeed = formatPredictedSeedSol(predictedNextSeedSol(splTicketsSold));
 
   return (
-    <div className="rounded-2xl border border-border bg-bg-elevated/70">
+    <div className="overflow-hidden rounded-2xl border border-border bg-bg-elevated/70">
       {settling ? (
         <div className="border-b border-amber-500/30 bg-amber-950/20 px-5 py-3 text-sm text-amber-100">
           {settlingLabel}
@@ -518,27 +518,20 @@ function CurrentDrawTable({
 
       <SocialProfileReminder />
 
-      {/* Keep desktop column widths on mobile — scroll sideways instead of squashing. */}
-      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-b-2xl [-webkit-overflow-scrolling:touch]">
-        <table className="w-max min-w-[720px] border-collapse text-left text-sm">
+      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+        <table className="w-full min-w-[680px] text-left text-sm">
           <thead className="text-[11px] uppercase tracking-wider text-muted/80">
             <tr className="border-b border-border">
-              <th className="whitespace-nowrap px-5 py-3 font-medium">#</th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">Wallet</th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">
+              <th className="px-5 py-3 font-medium">#</th>
+              <th className="px-3 py-3 font-medium">Wallet</th>
+              <th className="px-3 py-3 font-medium">
                 <span className="sr-only">Discord</span>
                 <DiscordLogo size={18} />
               </th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">X</th>
-              <th className="whitespace-nowrap px-3 py-3 text-right font-medium">
-                Tickets
-              </th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">
-                Paid with
-              </th>
-              <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
-                Win %
-              </th>
+              <th className="px-3 py-3 font-medium">X</th>
+              <th className="px-3 py-3 text-right font-medium">Tickets</th>
+              <th className="px-3 py-3 font-medium">Paid with</th>
+              <th className="px-5 py-3 text-right font-medium">Win %</th>
             </tr>
           </thead>
           <tbody>
@@ -562,22 +555,22 @@ function CurrentDrawTable({
                     key={e.wallet}
                     className="border-b border-border/60 last:border-b-0 hover:bg-surface/30"
                   >
-                    <td className="whitespace-nowrap px-5 py-3 text-xs font-semibold text-muted">
+                    <td className="px-5 py-3 text-xs font-semibold text-muted">
                       {i + 1}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3">
+                    <td className="px-3 py-3">
                       <WalletCell address={e.wallet} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs">
+                    <td className="px-3 py-3 text-xs">
                       <SocialProfileCell profile={e.discord} platform="discord" />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs">
+                    <td className="px-3 py-3 text-xs">
                       <SocialProfileCell profile={e.x} platform="x" />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right font-mono tabular-nums text-foreground">
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-foreground">
                       {e.tickets}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3">
+                    <td className="px-3 py-3">
                       <div className="flex items-center gap-1.5">
                         {paidWithLoading &&
                         (paidWith[e.wallet] ?? []).length === 0 ? (
@@ -591,7 +584,7 @@ function CurrentDrawTable({
                         )}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-mono tabular-nums text-accent-gold">
+                    <td className="px-5 py-3 text-right font-mono tabular-nums text-accent-gold">
                       {formatPct(chance)}
                     </td>
                   </tr>
@@ -607,26 +600,22 @@ function CurrentDrawTable({
 
 function PastWinnersTable({ draws }: { draws: PastDraw[] }) {
   return (
-    <div className="rounded-2xl border border-border bg-bg-elevated/70">
+    <div className="overflow-hidden rounded-2xl border border-border bg-bg-elevated/70">
       <SocialProfileReminder />
-      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-b-2xl [-webkit-overflow-scrolling:touch]">
-        <table className="w-max min-w-[720px] border-collapse text-left text-sm">
+      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+        <table className="w-full min-w-[680px] text-left text-sm">
           <thead className="text-[11px] uppercase tracking-wider text-muted/80">
             <tr className="border-b border-border">
-              <th className="whitespace-nowrap px-5 py-3 font-medium">Draw</th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">Date</th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">Winner</th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">
+              <th className="px-5 py-3 font-medium">Draw</th>
+              <th className="px-3 py-3 font-medium">Date</th>
+              <th className="px-3 py-3 font-medium">Winner</th>
+              <th className="px-3 py-3 font-medium">
                 <span className="sr-only">Discord</span>
                 <DiscordLogo size={18} />
               </th>
-              <th className="whitespace-nowrap px-3 py-3 font-medium">X</th>
-              <th className="whitespace-nowrap px-3 py-3 text-right font-medium">
-                Tickets
-              </th>
-              <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
-                Won
-              </th>
+              <th className="px-3 py-3 font-medium">X</th>
+              <th className="px-3 py-3 text-right font-medium">Tickets</th>
+              <th className="px-5 py-3 text-right font-medium">Won</th>
             </tr>
           </thead>
           <tbody>
@@ -635,26 +624,24 @@ function PastWinnersTable({ draws }: { draws: PastDraw[] }) {
                 key={d.displayLabel + d.winnerWallet}
                 className="border-b border-border/60 last:border-b-0 hover:bg-surface/30"
               >
-                <td className="whitespace-nowrap px-5 py-3 text-xs font-semibold text-muted">
+                <td className="px-5 py-3 text-xs font-semibold text-muted">
                   {d.displayLabel}
                 </td>
-                <td className="whitespace-nowrap px-3 py-3 text-xs text-foreground">
-                  {d.date}
-                </td>
-                <td className="whitespace-nowrap px-3 py-3">
+                <td className="px-3 py-3 text-xs text-foreground">{d.date}</td>
+                <td className="px-3 py-3">
                   <WalletCell address={d.winnerWallet} />
                 </td>
-                <td className="whitespace-nowrap px-3 py-3 text-xs">
+                <td className="px-3 py-3 text-xs">
                   <SocialProfileCell profile={d.discord} platform="discord" />
                 </td>
-                <td className="whitespace-nowrap px-3 py-3 text-xs">
+                <td className="px-3 py-3 text-xs">
                   <SocialProfileCell profile={d.x} platform="x" />
                 </td>
-                <td className="whitespace-nowrap px-3 py-3 text-right font-mono tabular-nums text-muted">
+                <td className="px-3 py-3 text-right font-mono tabular-nums text-muted">
                   <span className="text-foreground">{d.ticketsBought}</span>
                   <span className="text-muted/60">/{d.totalTickets}</span>
                 </td>
-                <td className="whitespace-nowrap px-5 py-3 text-right font-mono tabular-nums text-accent-gold">
+                <td className="px-5 py-3 text-right font-mono tabular-nums text-accent-gold">
                   {d.prizeSol.toFixed(2)} SOL
                 </td>
               </tr>
