@@ -9,6 +9,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { PriceTicker } from "@/components/price-ticker";
+import { Snowfall } from "@/components/snowfall";
 import { SolanaWalletProvider } from "@/components/solana/solana-wallet-provider";
 import { rootSiteMetadata } from "@/lib/site-metadata";
 
@@ -61,6 +62,7 @@ export default function RootLayout({
         className={`${zenDots.variable} ${michroma.variable} ${geistSans.variable} ${geistMono.variable} font-sans antialiased overflow-x-clip`}
       >
         <div aria-hidden className="preview-fixed-bg" />
+        <Snowfall />
         <Suspense fallback={null}>
           <NavigationProgress />
         </Suspense>
@@ -68,7 +70,7 @@ export default function RootLayout({
           <AuthSessionProvider>
           <MaintenanceGate>
             <div
-              className={`${previewDisplay.variable} ${previewBody.variable} preview-shell relative z-[1] min-h-dvh w-full max-w-[100%] overflow-x-clip`}
+              className={`${previewDisplay.variable} ${previewBody.variable} preview-shell relative z-[2] min-h-dvh w-full max-w-[100%] overflow-x-clip`}
             >
               <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[1440px] flex-col overflow-x-clip px-5 pb-10 sm:px-8">
                 <div className="sticky top-0 z-[120] -mx-5 overflow-x-clip bg-transparent px-5 pb-2 pt-3 sm:-mx-8 sm:px-8">

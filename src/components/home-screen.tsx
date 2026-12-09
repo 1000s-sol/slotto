@@ -4,6 +4,7 @@ import { DiscordTicketBotButton } from "@/components/discord-ticket-bot-modal";
 import { HomeLotterySection } from "@/components/home-lottery-section";
 import { HomeDrawsSection } from "@/components/home-draws-section";
 import { SlottoRadioDock, SlottoRadioProvider } from "@/components/slotto-radio";
+import { XmasDrawPromo } from "@/components/xmas-draw-promo";
 
 function TicketIcon() {
   return (
@@ -100,8 +101,8 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
                 <div className="contents md:absolute md:inset-0 md:flex md:items-end md:justify-center md:p-2 md:@container-size xl:contents">
                   <div className="contents md:relative md:block md:h-[min(100cqh,calc(100cqw*2592/3076))] md:w-[min(100cqw,calc(100cqh*3076/2592))] xl:contents">
                     <BrandPng
-                      src="/brand/slotto-guy.png"
-                      alt="Slotto mascot"
+                      src="/brand/slotto-guy-santa.png"
+                      alt="Slotto mascot in a Santa hat"
                       width={640}
                       height={640}
                       priority
@@ -125,6 +126,10 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
 
           <div className="relative z-10 mt-8">
             <SlottoRadioDock />
+          </div>
+
+          <div className="relative z-10 mt-6">
+            <XmasDrawPromo />
           </div>
         </section>
 

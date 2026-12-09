@@ -240,6 +240,44 @@ img[src^="/dex-logos/"] {
   pointer-events: none;
 }
 
+/* Christmas snow — above fixed bg (z-0), below page shell (z-[1] on layer, shell stays above). */
+.snowfall {
+  z-index: 1;
+}
+
+.snowfall-flake {
+  position: absolute;
+  top: -12px;
+  left: var(--flake-left, 50%);
+  width: var(--flake-size, 4px);
+  height: var(--flake-size, 4px);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, var(--flake-opacity, 0.55));
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+  animation-name: snowfall-fall;
+  animation-duration: var(--flake-duration, 12s);
+  animation-delay: var(--flake-delay, 0s);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -5vh, 0);
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 0px), 110vh, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall-flake {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 /* Covers scrolling content with the page map, then dissolves just under the ticker. */
 .preview-scroll-fade {
   overflow: hidden;
