@@ -94,28 +94,6 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
               </ul>
 
               <div className="relative w-full md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0 md:h-full md:min-h-0 md:w-full md:overflow-hidden xl:w-[560px] xl:overflow-visible">
-                {/*
-                  Source file arrived as JPEG (black plate, no alpha) despite .png name.
-                  SVG filter knocks near-black to transparent so it matches the old clear PFP.
-                */}
-                <svg
-                  aria-hidden
-                  focusable="false"
-                  className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
-                >
-                  <defs>
-                    <filter
-                      id="slotto-knockout-black"
-                      colorInterpolationFilters="sRGB"
-                    >
-                      {/* JPEG landed with a black plate (no alpha). Map near-black → transparent. */}
-                      <feColorMatrix
-                        type="matrix"
-                        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  10 10 10 0 -0.35"
-                      />
-                    </filter>
-                  </defs>
-                </svg>
                 <div
                   aria-hidden
                   className="pointer-events-none absolute inset-x-[8%] bottom-[8%] top-[14%] rounded-full bg-[radial-gradient(circle_at_50%_42%,rgba(245,197,66,0.28),rgba(124,58,237,0.16)_46%,transparent_72%)] blur-2xl"
@@ -123,12 +101,12 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
                 <div className="contents md:absolute md:inset-0 md:flex md:items-end md:justify-center md:p-2 md:@container-size xl:contents">
                   <div className="contents md:relative md:block md:h-[min(100cqh,calc(100cqw*2592/3076))] md:w-[min(100cqw,calc(100cqh*3076/2592))] xl:contents">
                     <BrandPng
-                      src="/brand/slotto-guy-santa.png?v=3"
+                      src="/brand/slotto-guy-santa.png?v=4"
                       alt="Slotto mascot in a Santa hat"
                       width={640}
                       height={640}
                       priority
-                      className="relative h-auto w-full origin-bottom object-contain [filter:url(#slotto-knockout-black)] scale-[0.78] md:absolute md:left-[-2%] md:top-[-8%] md:h-[105%] md:w-[96%] md:max-w-none md:scale-100 xl:inset-auto xl:bottom-[-1%] xl:right-[2%] xl:h-[100%] xl:w-auto"
+                      className="relative h-auto w-full origin-bottom object-contain scale-[0.82] md:absolute md:left-[-2%] md:top-[-6%] md:h-[108%] md:w-[98%] md:max-w-none md:scale-100 xl:inset-auto xl:bottom-[-2%] xl:right-[2%] xl:h-[108%] xl:w-auto"
                     />
                   </div>
                 </div>
