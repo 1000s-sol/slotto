@@ -108,9 +108,10 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
                       id="slotto-knockout-black"
                       colorInterpolationFilters="sRGB"
                     >
+                      {/* JPEG landed with a black plate (no alpha). Map near-black → transparent. */}
                       <feColorMatrix
                         type="matrix"
-                        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  6 6 6 0 -0.2"
+                        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  10 10 10 0 -0.35"
                       />
                     </filter>
                   </defs>
@@ -122,12 +123,12 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
                 <div className="contents md:absolute md:inset-0 md:flex md:items-end md:justify-center md:p-2 md:@container-size xl:contents">
                   <div className="contents md:relative md:block md:h-[min(100cqh,calc(100cqw*2592/3076))] md:w-[min(100cqw,calc(100cqh*3076/2592))] xl:contents">
                     <BrandPng
-                      src="/brand/slotto-guy-santa.png"
+                      src="/brand/slotto-guy-santa.png?v=3"
                       alt="Slotto mascot in a Santa hat"
                       width={640}
                       height={640}
                       priority
-                      className="relative h-auto w-full origin-bottom object-contain [filter:url(#slotto-knockout-black)] scale-[0.84] md:absolute md:left-[-4%] md:top-[-12%] md:h-[112%] md:w-[100%] md:max-w-none md:scale-100 xl:inset-auto xl:bottom-[-2%] xl:right-0 xl:h-[108%] xl:w-auto"
+                      className="relative h-auto w-full origin-bottom object-contain [filter:url(#slotto-knockout-black)] scale-[0.78] md:absolute md:left-[-2%] md:top-[-8%] md:h-[105%] md:w-[96%] md:max-w-none md:scale-100 xl:inset-auto xl:bottom-[-1%] xl:right-[2%] xl:h-[100%] xl:w-auto"
                     />
                   </div>
                 </div>
