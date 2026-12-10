@@ -94,6 +94,27 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
               </ul>
 
               <div className="relative w-full md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0 md:h-full md:min-h-0 md:w-full md:overflow-hidden xl:w-[560px] xl:overflow-visible">
+                {/*
+                  Source file arrived as JPEG (black plate, no alpha) despite .png name.
+                  SVG filter knocks near-black to transparent so it matches the old clear PFP.
+                */}
+                <svg
+                  aria-hidden
+                  focusable="false"
+                  className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
+                >
+                  <defs>
+                    <filter
+                      id="slotto-knockout-black"
+                      colorInterpolationFilters="sRGB"
+                    >
+                      <feColorMatrix
+                        type="matrix"
+                        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  6 6 6 0 -0.2"
+                      />
+                    </filter>
+                  </defs>
+                </svg>
                 <div
                   aria-hidden
                   className="pointer-events-none absolute inset-x-[8%] bottom-[8%] top-[14%] rounded-full bg-[radial-gradient(circle_at_50%_42%,rgba(245,197,66,0.28),rgba(124,58,237,0.16)_46%,transparent_72%)] blur-2xl"
@@ -106,7 +127,7 @@ export function HomeScreen({ demo = false }: { demo?: boolean }) {
                       width={640}
                       height={640}
                       priority
-                      className="relative h-auto w-full object-contain md:absolute md:left-[-6.014%] md:top-[-27.122%] md:h-[133.642%] md:w-[112.614%] md:max-w-none xl:inset-auto xl:bottom-[-7%] xl:right-0 xl:h-[134%] xl:w-auto"
+                      className="relative h-auto w-full origin-bottom object-contain [filter:url(#slotto-knockout-black)] scale-[0.84] md:absolute md:left-[-4%] md:top-[-12%] md:h-[112%] md:w-[100%] md:max-w-none md:scale-100 xl:inset-auto xl:bottom-[-2%] xl:right-0 xl:h-[108%] xl:w-auto"
                     />
                   </div>
                 </div>
