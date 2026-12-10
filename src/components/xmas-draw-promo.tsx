@@ -9,6 +9,7 @@ const SUBDRAW_TOKENS = [
   "SERUMX",
   "LDZ",
   "CJT",
+  "DEADS",
 ] as const;
 
 export function XmasDrawPromo() {
