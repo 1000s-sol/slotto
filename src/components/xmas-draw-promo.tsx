@@ -48,8 +48,8 @@ export function XmasDrawPromo() {
           bonus token prizes
         </p>
         <p className="mt-1 text-xs leading-relaxed text-white/75 sm:text-sm">
-          Buy with EMPIRE, BLUNANA, RYC, SERUMX, LDZ, or CJT and post to X for
-          that coin&apos;s sub-draw. Tap for how to qualify.
+          Buy with EMPIRE, BLUNANA, RYC, SERUMX, LDZ, CJT, or DEADS and post to
+          X for that coin&apos;s sub-draw. Tap for how to qualify.
         </p>
         <span className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#f5c542]">
           How the Xmas extras work
