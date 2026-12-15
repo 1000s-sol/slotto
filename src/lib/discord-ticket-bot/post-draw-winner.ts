@@ -16,7 +16,6 @@ import { buyerLabelForWallet, shortWallet } from "./buyer-label";
 import { drawWinnerBannerUrl } from "./banners";
 import { discordTicketBotConfigured } from "./config";
 import {
-  isDiscordMissingPermissions,
   mascotThumbnailUrl,
   postEmbedToChannel,
   postEmbedToChannelWithFiles,
@@ -82,16 +81,19 @@ function winnerSocialLine(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function buildDrawWinnerEmbed(opts: {
-  drawLabel: string;
-  winnerLabel: string;
-  winnerWallet: string;
-  winningTicketId: number;
-  totalTickets: number;
-  prizeSol: string;
-  settleTx: string | null;
-  socialLine: string | null;
-}) {
+function buildDrawWinnerEmbed(
+  opts: {
+    drawLabel: string;
+    winnerLabel: string;
+    winnerWallet: string;
+    winningTicketId: number;
+    totalTickets: number;
+    prizeSol: string;
+    settleTx: string | null;
+    socialLine: string | null;
+  },
+  media: "full" | "none" = "full",
+) {
   const ticketLine =
     opts.winningTicketId > 0
       ? `#${opts.winningTicketId} of ${opts.totalTickets.toLocaleString()}`
@@ -106,8 +108,14 @@ function buildDrawWinnerEmbed(opts: {
       .filter(Boolean)
       .join("\n"),
     color: 0x57f287,
-    thumbnail: { url: mascotThumbnailUrl() },
-    image: { url: drawWinnerBannerUrl() },
+    // Omit media on the plain retry. Discord rejects the whole message if a
+    // GIF upload or GIF image URL fails.
+    ...(media === "full"
+      ? {
+          thumbnail: { url: mascotThumbnailUrl() },
+          image: { url: drawWinnerBannerUrl() },
+        }
+      : {}),
     fields: [
       { name: "Winner", value: opts.winnerLabel, inline: true },
       { name: "Prize", value: `${opts.prizeSol} SOL`, inline: true },
@@ -179,7 +187,7 @@ export async function notifyDiscordDrawWinner(
     const prizeSol = formatSolFromLamports(prizeLamports);
     const siteUrl = getSiteUrl().replace(/\/$/, "") || "https://slotto.gg";
     const drawLabel = await formatDrawLabelForId(drawId);
-    const embed = buildDrawWinnerEmbed({
+    const embedOpts = {
       drawLabel,
       winnerLabel,
       winnerWallet: draw.winner,
@@ -188,7 +196,9 @@ export async function notifyDiscordDrawWinner(
       prizeSol,
       settleTx,
       socialLine: winnerSocialLine(draw.winner, socialMap[draw.winner]),
-    });
+    };
+    const embed = buildDrawWinnerEmbed(embedOpts, "full");
+    const embedPlain = buildDrawWinnerEmbed(embedOpts, "none");
     const winnerBanner = await loadSocialBannerBytes("winner.GIF");
 
     let posted = 0;
@@ -204,12 +214,31 @@ export async function notifyDiscordDrawWinner(
               [{ ...winnerBanner, filename: "winner.gif" }],
               siteUrl,
             );
-          } catch (e) {
-            if (!isDiscordMissingPermissions(e)) throw e;
-            await postEmbedToChannel(channelId, embed, siteUrl);
+          } catch (uploadError) {
+            console.warn(
+              "[discord draw winner] gif upload failed, retrying without file:",
+              uploadError instanceof Error ? uploadError.message : uploadError,
+            );
+            try {
+              await postEmbedToChannel(channelId, embed, siteUrl);
+            } catch (linkError) {
+              console.warn(
+                "[discord draw winner] gif link failed, retrying plain:",
+                linkError instanceof Error ? linkError.message : linkError,
+              );
+              await postEmbedToChannel(channelId, embedPlain, siteUrl);
+            }
           }
         } else {
-          await postEmbedToChannel(channelId, embed, siteUrl);
+          try {
+            await postEmbedToChannel(channelId, embed, siteUrl);
+          } catch (linkError) {
+            console.warn(
+              "[discord draw winner] gif link failed, retrying plain:",
+              linkError instanceof Error ? linkError.message : linkError,
+            );
+            await postEmbedToChannel(channelId, embedPlain, siteUrl);
+          }
         }
         posted += 1;
       } catch (e) {
