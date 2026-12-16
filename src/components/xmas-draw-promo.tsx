@@ -105,9 +105,7 @@ export function XmasDrawPromo() {
                   <span className="text-foreground">23 Dec</span>, seeded with a
                   bigger starting jackpot of{" "}
                   <span className="font-semibold text-[#f5c542]">6 SOL</span>{" "}
-                  (grows with ticket sales as usual). Ticket buys, ownership,
-                  and the SOL prize payout work the same as every other Slotto
-                  draw.
+                  (grows with ticket sales as usual).
                 </p>
               </section>
 
@@ -116,8 +114,12 @@ export function XmasDrawPromo() {
                   Bonus token sub-draws
                 </h4>
                 <p className="mt-1.5">
-                  Alongside the main SOL jackpot, we&apos;re giving away smaller
-                  prizes on draw day, paid in project tokens:
+                  Alongside the main SOL jackpot, each of these coins has its
+                  own bonus prize on draw day:{" "}
+                  <span className="font-semibold text-foreground">
+                    $25 of that token
+                  </span>
+                  <sup className="text-[#f5c542]">*</sup>.
                 </p>
                 <ul className="mt-2 flex flex-wrap gap-1.5">
                   {SUBDRAW_TOKENS.map((sym) => (
@@ -129,6 +131,10 @@ export function XmasDrawPromo() {
                     </li>
                   ))}
                 </ul>
+                <p className="mt-2 text-[11px] leading-snug text-muted/80">
+                  <span className="text-[#f5c542]">*</span> A token prize is paid
+                  only if that coin has at least 5 entrants posted to X.
+                </p>
               </section>
 
               <section>
@@ -161,9 +167,8 @@ export function XmasDrawPromo() {
               </section>
 
               <p className="rounded-xl border border-[#f5c542]/25 bg-[#f5c542]/08 px-3 py-2.5 text-xs text-[#f5e6b8]">
-                Main draw mechanics are unchanged — seed funding and on-chain
-                settlement work the same. Bonus prizes are awarded on draw day
-                for the qualifying X posts + ticket buys above.
+                Each bonus is $25 of that token, awarded on draw day for a
+                qualifying ticket buy and X post.
               </p>
             </div>
 
