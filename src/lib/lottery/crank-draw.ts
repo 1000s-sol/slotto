@@ -279,6 +279,7 @@ export async function crankDraw(
   const signatures: string[] = [];
   const initialState = stateLabel(draw.state);
   let switchboardRandomness: PublicKey | null = null;
+  let forceSettleError: string | null = null;
 
   if (draw.state === DrawState.Settled || draw.state === DrawState.Refunded) {
     return {
@@ -350,6 +351,7 @@ export async function crankDraw(
         actions.push(
           `force_settle unavailable (${feMsg.slice(0, 120)}) — trying Switchboard`,
         );
+        forceSettleError = feMsg;
       }
       /**
        * Prefer a fresh unused Randomness account. Reusing a prior commit that
@@ -383,8 +385,11 @@ export async function crankDraw(
           "confirmed",
         );
         if (keeperLamports < MIN_KEEPER_LAMPORTS_FOR_CREATE) {
+          const forceHint = forceSettleError
+            ? ` force_settle failed first (${forceSettleError.slice(0, 160)}).`
+            : "";
           throw new Error(
-            `Keeper underfunded for Switchboard RandomnessInit (${keeperLamports} lamports, need ${MIN_KEEPER_LAMPORTS_FOR_CREATE}). Refusing to create another account.`,
+            `Keeper underfunded for Switchboard RandomnessInit (${keeperLamports} lamports, need ${MIN_KEEPER_LAMPORTS_FOR_CREATE}). Refusing to create another account.${forceHint}`,
           );
         }
         actions.push("create_switchboard_randomness");

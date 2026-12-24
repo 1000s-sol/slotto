@@ -544,7 +544,7 @@ export type SlottoLottery = {
     {
       "name": "forceSettle",
       "docs": [
-        "Authority-only emergency settle when Switchboard VRF is unavailable. Works from SalesClosed or VrfRequested. Remaining accounts: [ticket_chunk, winner]."
+        "Authority-only emergency settle when Switchboard VRF is unavailable. Works from SalesClosed or VrfRequested. Winner hash uses draw + sales_close_ts + total_tickets. Remaining accounts: [ticket_chunk, winner]."
       ],
       "discriminator": [
         201,

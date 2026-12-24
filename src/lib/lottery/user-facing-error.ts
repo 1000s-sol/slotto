@@ -419,6 +419,19 @@ export function formatLotterySettlementError(error: unknown): string {
     return "force_settle is not on-chain yet — run lottery:deploy:mainnet with the upgrade, then Settle again.";
   }
   if (
+    /Keeper underfunded for Switchboard RandomnessInit/i.test(text)
+  ) {
+    return "Keeper wallet is underfunded for Switchboard, and force_settle did not finish. Fund the keeper, deploy the stable force_settle upgrade, then Settle again.";
+  }
+  if (
+    /WinnerMismatch/i.test(text) ||
+    /RequireKeysEqViolated/i.test(text) ||
+    text.includes("0x179a") ||
+    text.includes("0x9c6")
+  ) {
+    return "force_settle named the wrong winner accounts (clock hash raced the chain). Deploy the stable force_settle program upgrade and matching app, then Settle again.";
+  }
+  if (
     /invalidquote/i.test(text) ||
     text.includes("0x1771") ||
     text.includes("6001")

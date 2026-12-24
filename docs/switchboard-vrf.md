@@ -24,6 +24,8 @@ LOTTERY_VRF_MODE=switchboard   # force Switchboard
 
 The homepage / Vercel crank (`runTriggerLotteryCrank`) runs this automatically when `LOTTERY_VRF_MODE=switchboard` and `LOTTERY_KEEPER_SECRET_KEY` is set.
 
+When Switchboard is unavailable, the keeper calls authority `force_settle`. That instruction hashes `draw + sales_close_ts + total_tickets` (not the settle-time clock) so the client can pass the matching ticket chunk and winner. Deploy the program upgrade first, then the app.
+
 ## Queues
 
 | Cluster | Queue |

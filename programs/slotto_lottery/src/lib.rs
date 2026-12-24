@@ -75,6 +75,26 @@ pub(crate) fn stub_settle_winning_ticket_id(
     Ok((roll % total_tickets as u64) as u32)
 }
 
+/// Authority `force_settle` winner: hash frozen draw fields so the client can
+/// pass the matching ticket chunk + winner. Clock slot/ts at execution time
+/// races the keeper (draw #27: every ForceSettle landed in a later slot).
+pub(crate) fn force_settle_winning_ticket_id(
+    draw_key: &Pubkey,
+    sales_close_ts: i64,
+    total_tickets: u32,
+) -> Result<u32> {
+    require!(total_tickets >= 1, ErrorCode::VrfNeedsTickets);
+    let h = hashv(&[
+        b"slotto::force_settle_v2",
+        draw_key.as_ref(),
+        &sales_close_ts.to_le_bytes(),
+        &total_tickets.to_le_bytes(),
+    ]);
+    let b = h.to_bytes();
+    let roll = u64::from_le_bytes(b[0..8].try_into().unwrap());
+    Ok((roll % total_tickets as u64) as u32)
+}
+
 /// Lamports that can leave the prize vault **without** closing it (`vault_lamports - rent_exempt_min`),
 /// when underflow must surface as an error (e.g. **`refund_empty_draw`**).
 pub(crate) fn prize_vault_withdrawable_checked(
@@ -636,16 +656,17 @@ pub mod slotto_lottery {
 
     /// **Authority-only emergency settle** when Switchboard VRF is unavailable
     /// (no eligible oracles / network wind-down). Works from **SalesClosed** or
-    /// **VrfRequested**. Winner is derived with the same stub `hashv` as the
-    /// devnet path — only the configured authority can invoke this, so it cannot
-    /// be ground by the public. Prefer Switchboard when the network is healthy.
+    /// **VrfRequested**. Winner is derived from draw key + `sales_close_ts` +
+    /// `total_tickets` (frozen once sales close) so the keeper can name the
+    /// matching remaining accounts. Only the configured authority can invoke
+    /// this. Prefer Switchboard when the network is healthy.
     ///
     /// Remaining accounts: `[ticket_chunk_pda, winner_system_account]`.
     pub fn force_settle(ctx: Context<ForceSettle>) -> Result<()> {
         let draw_key = ctx.accounts.draw.key();
-        let (state, n) = {
+        let (state, n, sales_close_ts) = {
             let draw = ctx.accounts.draw.load()?;
-            (draw.state, draw.total_tickets)
+            (draw.state, draw.total_tickets, draw.sales_close_ts)
         };
         require!(
             state == DrawState::SalesClosed as u8 || state == DrawState::VrfRequested as u8,
@@ -658,13 +679,12 @@ pub mod slotto_lottery {
             ErrorCode::SettleAccountsWrongLen
         );
 
-        let slot = ctx.accounts.clock.slot;
-        let ts = ctx.accounts.clock.unix_timestamp;
         let chunk_account: AccountInfo<'static> =
             unsafe { core::mem::transmute(ctx.remaining_accounts[0].clone()) };
         let winner_account: AccountInfo<'static> =
             unsafe { core::mem::transmute(ctx.remaining_accounts[1].clone()) };
-        let winning_ticket_id = stub_settle_winning_ticket_id(&draw_key, slot, ts, n)?;
+        let winning_ticket_id =
+            force_settle_winning_ticket_id(&draw_key, sales_close_ts, n)?;
 
         let vault_info: AccountInfo<'static> =
             unsafe { core::mem::transmute(ctx.accounts.prize_vault.to_account_info()) };
@@ -1725,6 +1745,43 @@ mod tests {
             let w = stub_settle_winning_ticket_id(&k, 9_999, 1_700_000_000, n).unwrap();
             assert!(w < n);
         }
+    }
+
+    #[test]
+    fn force_settle_roll_single_ticket_is_zero() {
+        let k = Pubkey::new_unique();
+        assert_eq!(
+            force_settle_winning_ticket_id(&k, 1_798_079_400, 1).unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn force_settle_roll_deterministic_and_ignores_clock() {
+        let k = Pubkey::new_unique();
+        let a = force_settle_winning_ticket_id(&k, 1_798_079_400, 1068).unwrap();
+        let b = force_settle_winning_ticket_id(&k, 1_798_079_400, 1068).unwrap();
+        assert_eq!(a, b);
+        assert!(a < 1068);
+        let later_close = force_settle_winning_ticket_id(&k, 1_798_079_401, 1068).unwrap();
+        assert_ne!(a, later_close);
+    }
+
+    #[test]
+    fn force_settle_roll_rejects_zero_tickets() {
+        let k = Pubkey::new_unique();
+        assert!(force_settle_winning_ticket_id(&k, 1, 0).is_err());
+    }
+
+    #[test]
+    fn force_settle_draw27_vector() {
+        let k = "H4boUQzRWExFJmezNwKR88SYFnHmjoKiqQwAAPYwtgGP"
+            .parse::<Pubkey>()
+            .unwrap();
+        assert_eq!(
+            force_settle_winning_ticket_id(&k, 1_798_079_400, 1068).unwrap(),
+            106
+        );
     }
 
     #[test]
