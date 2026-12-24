@@ -1,16 +1,11 @@
-import {
-  Connection,
-  Keypair,
-  PublicKey,
-  SYSVAR_CLOCK_PUBKEY,
-} from "@solana/web3.js";
+import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 
 import { fetchDrawById } from "./chain";
 import { DrawState } from "./constants";
 import { globalConfigPda, ticketChunkPda } from "./pdas";
 import type { SlottoLotteryProgram } from "./program";
 import {
-  stubWinningTicketId,
+  forceSettleWinningTicketId,
   ticketChunkIndex,
   ticketSlotInChunk,
 } from "./stub-settle";
@@ -19,8 +14,9 @@ import {
  * Authority-only emergency settle when Switchboard has no eligible oracles.
  * Requires the upgraded on-chain `force_settle` instruction.
  *
- * With `totalTickets === 1` the winner is always ticket #0 (hash % 1), so this
- * is fair for draw #20's single entry regardless of the stub clock hash.
+ * Winner is `hash(draw, sales_close_ts, total_tickets)` so the keeper and
+ * program agree after sales close. The previous clock hash changed every slot,
+ * so multi-ticket draws failed with WinnerMismatch / wrong chunk PDA.
  */
 export async function forceSettleDraw(
   connection: Connection,
@@ -43,16 +39,9 @@ export async function forceSettleDraw(
     throw new Error(`Draw #${drawId} has no tickets to settle`);
   }
 
-  const clockInfo = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY);
-  if (!clockInfo || clockInfo.data.length < 40) {
-    throw new Error("Could not read clock sysvar");
-  }
-  const slot = clockInfo.data.readBigUInt64LE(0);
-  const unixTs = clockInfo.data.readBigInt64LE(32);
-  const winningId = stubWinningTicketId(
+  const winningId = forceSettleWinningTicketId(
     draw.draw,
-    slot,
-    unixTs,
+    draw.salesCloseTs,
     draw.totalTickets,
   );
   const chunkIdx = ticketChunkIndex(winningId);
